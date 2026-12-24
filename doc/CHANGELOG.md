@@ -24,6 +24,11 @@ This also applies to the Microsoft NVMe driver on Windows which rejects all
 requests with nonzero offset.
 The single command is not used for USB bridges (`-d snt*`).
 
+- NVMe: `smartctl -c` now prints the _Format NVM Attributes_ (FNA, e.g. cryptographic erase
+supported) and the _Sanitize Capabilities_ (SANICAP) from the _Identify Controller_ data structure.
+The new JSON objects `nvme_format_nvm_attributes: {...}` and `nvme_sanitize_capabilities: {...}`
+have been added.
+
 ## smartmontools 8.0 (2026-12-31)
 
 **Full Changelog**:
