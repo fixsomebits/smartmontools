@@ -1070,6 +1070,86 @@ static bool print_sanitize_log(nvme_device * device, const nvme_id_ctrl & id_ctr
   return true;
 }
 
+// OCP Datacenter NVMe SSD: SMART / Health Information Extended (0xC0)
+static bool print_ocp_smart_log(nvme_device * device, bool lpo_sup)
+{
+  std::vector<uint8_t> b(512);
+  if (!read_nvme_log(device, 0xc0, b, lpo_sup, "OCP SMART / Health Information Extended Log"))
+    return false;
+
+  static const uint8_t guid[16] = {
+    0xc5, 0xaf, 0x10, 0x28, 0xea, 0xbf, 0xf2, 0xa4,
+    0x9c, 0x4f, 0x6f, 0x7c, 0xc9, 0x14, 0xd5, 0xaf
+  };
+  jout("OCP SMART / Health Information Extended (NVMe Log 0xC0)\n");
+  if (memcmp(b.data() + 496, guid, sizeof(guid))) {
+    jout("Log Page GUID does not match, vendor specific format:\n");
+    dStrHex(b.data(), 512, 0);
+    jout("\n");
+    return true;
+  }
+
+  json::ref jref = jglb["nvme_ocp_smart_extended_log"];
+  const uint8_t * p = b.data();
+  char buf[64];
+  auto u48 = [](const uint8_t * q) -> uint64_t {
+    return sg_get_unaligned_le32(q) | ((uint64_t)sg_get_unaligned_le16(q + 4) << 32);
+  };
+  auto line128 = [&](const char * name, const char * jname, unsigned off, unsigned bpu) {
+    uint64_t lo = sg_get_unaligned_le64(p + off), hi = sg_get_unaligned_le64(p + off + 8);
+    jout("%-36s%s\n", name, uint128_format_with_sep_and_cap(buf, hi, lo, bpu));
+    jref[jname].set_unsafe_uint128(hi, lo);
+  };
+  auto line64 = [&](const char * name, const char * jname, uint64_t v) {
+    jout("%-36s%s\n", name, format_with_thousands_sep(buf, sizeof(buf), v));
+    jref[jname].set_unsafe_uint64(v);
+  };
+
+  unsigned lpver = sg_get_unaligned_le16(p + 494);
+  jout("Log Page Version:                   %u\n", lpver);
+  jref["log_page_version"] = lpver;
+  jout("DSSD Specification Version:         %u.%u.%u.%u\n", p[103],
+       sg_get_unaligned_le16(p + 101), sg_get_unaligned_le16(p + 99), p[98]);
+  line128("Physical Media Units Written:", "physical_media_units_written", 0, 1);
+  line128("Physical Media Units Read:", "physical_media_units_read", 16, 1);
+  jout("%-36s%" PRIu64 " (normalized: %u)\n", "Bad User NAND Blocks:", u48(p + 32),
+       sg_get_unaligned_le16(p + 38));
+  jref["bad_user_nand_blocks"]["raw"].set_unsafe_uint64(u48(p + 32));
+  jref["bad_user_nand_blocks"]["normalized"] = sg_get_unaligned_le16(p + 38);
+  jout("%-36s%" PRIu64 " (normalized: %u)\n", "Bad System NAND Blocks:", u48(p + 40),
+       sg_get_unaligned_le16(p + 46));
+  jref["bad_system_nand_blocks"]["raw"].set_unsafe_uint64(u48(p + 40));
+  jref["bad_system_nand_blocks"]["normalized"] = sg_get_unaligned_le16(p + 46);
+  line64("XOR Recovery Count:", "xor_recovery_count", sg_get_unaligned_le64(p + 48));
+  line64("Uncorrectable Read Error Count:", "uncorrectable_read_error_count", sg_get_unaligned_le64(p + 56));
+  line64("Soft ECC Error Count:", "soft_ecc_error_count", sg_get_unaligned_le64(p + 64));
+  line64("End to End Detected Errors:", "end_to_end_detected_errors", sg_get_unaligned_le32(p + 72));
+  line64("End to End Corrected Errors:", "end_to_end_corrected_errors", sg_get_unaligned_le32(p + 76));
+  jout("%-36s%u%%\n", "System Data Used:", p[80]);
+  jref["system_data_used_percent"] = p[80];
+  line64("Refresh Counts:", "refresh_counts", sg_get_unaligned_le32(p + 81) | ((uint64_t)sg_get_unaligned_le16(p + 85) << 32) | ((uint64_t)p[87] << 48));
+  line64("User Data Erase Count (max):", "user_data_erase_count_max", sg_get_unaligned_le32(p + 88));
+  line64("User Data Erase Count (min):", "user_data_erase_count_min", sg_get_unaligned_le32(p + 92));
+  jout("%-36s%u (current status: 0x%02x)\n", "Thermal Throttling Events:", p[96], p[97]);
+  jref["thermal_throttling"]["events"] = p[96];
+  jref["thermal_throttling"]["status"] = p[97];
+  line64("PCIe Correctable Error Count:", "pcie_correctable_error_count", sg_get_unaligned_le64(p + 104));
+  line64("Incomplete Shutdowns:", "incomplete_shutdowns", sg_get_unaligned_le32(p + 112));
+  jout("%-36s%u%%\n", "Free Blocks:", p[120]);
+  jref["free_blocks_percent"] = p[120];
+  jout("%-36s%u%%\n", "Capacitor Health:", sg_get_unaligned_le16(p + 128));
+  jref["capacitor_health_percent"] = sg_get_unaligned_le16(p + 128);
+  line64("Unaligned I/O:", "unaligned_io", sg_get_unaligned_le64(p + 136));
+  line64("Security Version Number:", "security_version_number", sg_get_unaligned_le64(p + 144));
+  line64("Total NUSE:", "total_nuse", sg_get_unaligned_le64(p + 152));
+  line128("PLP Start Count:", "plp_start_count", 160, 0);
+  line128("Endurance Estimate:", "endurance_estimate", 176, 0);
+  line64("PCIe Link Retraining Count:", "pcie_link_retraining_count", sg_get_unaligned_le64(p + 192));
+  line64("Power State Change Count:", "power_state_change_count", sg_get_unaligned_le64(p + 200));
+  jout("\n");
+  return true;
+}
+
 int nvmePrintMain(nvme_device * device, const nvme_print_options & options)
 {
   if (!(   options.drive_info || options.drive_capabilities
@@ -1077,7 +1157,8 @@ int nvmePrintMain(nvme_device * device, const nvme_print_options & options)
         || options.smart_selftest_log || options.error_log_entries
         || options.log_page_size || options.smart_selftest_type
         || options.fw_slot_log || options.cmd_effects_log
-        || options.telemetry_log || options.sanitize_log            )) {
+        || options.telemetry_log || options.sanitize_log
+        || options.ocp_smart_log                                    )) {
     pout("NVMe device successfully opened\n\n"
          "Use 'smartctl -a' (or '-x') to print SMART (and more) information\n\n");
     return 0;
@@ -1237,6 +1318,10 @@ int nvmePrintMain(nvme_device * device, const nvme_print_options & options)
         pout("Sanitize Status Log not supported\n\n");
     }
     else if (!print_sanitize_log(device, id_ctrl, lpo_sup))
+      retval |= FAILSMART;
+  }
+  if (options.ocp_smart_log) {
+    if (!print_ocp_smart_log(device, lpo_sup))
       retval |= FAILSMART;
   }
 

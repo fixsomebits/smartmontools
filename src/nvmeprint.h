@@ -30,6 +30,7 @@ struct nvme_print_options
   bool telemetry_log = false; // '-l telemetry': Telemetry Controller-Initiated Log header
   bool sanitize_log = false; // '-l sanitize': Sanitize Status Log
   bool sanitize_log_if_sup = false; // '-x': no message if not supported
+  bool ocp_smart_log = false; // '-l ocpsmart': OCP SMART / Health Information Extended Log
 };
 
 int nvmePrintMain(smartmon::nvme_device * device, const nvme_print_options & options);

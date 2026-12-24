@@ -1745,6 +1745,15 @@ sanitize methods.
 The log is only read if sanitize is supported (Identify Controller, SANICAP).
 This log is included in \*(Aq\-x\*(Aq if sanitize is supported.
 .Sp
+[NEW EXPERIMENTAL SMARTCTL 8.0 FEATURE]
+.I ocpsmart
+\- [NVMe only] prints the SMART / Health Information Extended log (0xC0)
+as specified by the OCP Datacenter NVMe SSD Specification.
+If the log page GUID does not match, a hex dump is printed because log 0xC0 is
+vendor specific on other devices.
+Devices which do not support log 0xC0 reject the command and may add an entry
+to the Error Information Log.
+.Sp
 .I ssd
 \- [ATA] prints the Solid State Device Statistics log page.
 This has the same effect as \*(Aq\-l devstat,7\*(Aq, see above.
