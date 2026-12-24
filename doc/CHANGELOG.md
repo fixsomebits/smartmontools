@@ -5,6 +5,11 @@
 **Full Changelog**:
 [8.0...pre-8.1](https://github.com/smartmontools/smartmontools/compare/v8.0...HEAD)
 
+### What's new
+
+- Windows: NVMe: the _Get Features_ command is now supported with the Microsoft NVMe driver
+(`stornvme.sys`) via `IOCTL_STORAGE_QUERY_PROPERTY`.
+
 ## smartmontools 8.0 (2026-12-31)
 
 **Full Changelog**:
