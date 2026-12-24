@@ -17,6 +17,10 @@ replaced by library hooks.
 Source code examples have been added to the new directory `src/examples`.
 Work towards a more consistent and flexible API is in progress.
 
+- NVMe: `smartctl -l fwslot` prints the decoded _Firmware Slot Information_ log (0x03) and
+is included in `smartctl -x`.
+The new JSON object `nvme_firmware_slot_log: {...}` has been added.
+
 - `smartctl -j`: the new JSON values `host_reads: {...}` and `host_writes: {...}` have been
 added for ATA and NVMe.
 

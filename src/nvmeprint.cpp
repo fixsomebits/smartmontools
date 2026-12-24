@@ -769,12 +769,85 @@ static void print_self_test_log(const nvme_self_test_log & self_test_log, unsign
   jout("\n");
 }
 
+/////////////////////////////////////////////////////////////////////////////
+// Additional NVMe logs (decoded from raw little endian buffers)
+
+// Read complete log page, print error if incomplete
+static bool read_nvme_log(nvme_device * device, unsigned char lid, std::vector<uint8_t> & buf,
+                          bool lpo_sup, const char * name)
+{
+  unsigned n = nvme_read_log_page(device, nvme_broadcast_nsid, lid, buf.data(),
+                                  buf.size(), lpo_sup);
+  if (n < buf.size()) {
+    jerr("Read %s (NVMe Log 0x%02x) failed: %s\n\n", name, lid, device->get_errmsg());
+    return false;
+  }
+  return true;
+}
+
+// Copy printable ASCII string, remove trailing blanks
+static std::string nvme_ascii(const uint8_t * p, unsigned len)
+{
+  std::string s;
+  for (unsigned i = 0; i < len && p[i]; i++)
+    s += ((' ' <= p[i] && p[i] <= '~') ? (char)p[i] : '?');
+  while (!s.empty() && s.back() == ' ')
+    s.pop_back();
+  return s;
+}
+
+// Firmware Slot Information Log (0x03)
+static bool print_fw_slot_log(nvme_device * device, const nvme_id_ctrl & id_ctrl, bool lpo_sup)
+{
+  std::vector<uint8_t> b(512);
+  if (!read_nvme_log(device, 0x03, b, lpo_sup, "Firmware Slot Information Log"))
+    return false;
+
+  json::ref jref = jglb["nvme_firmware_slot_log"];
+  unsigned active = b[0] & 0x7, next = (b[0] >> 4) & 0x7;
+  unsigned nslots = (id_ctrl.frmw >> 1) & 0x7;
+  if (!nslots)
+    nslots = 7;
+  bool slot1_ro = !!(id_ctrl.frmw & 0x01);
+
+  jout("Firmware Slot Information (NVMe Log 0x03)\n");
+  jout("Active Slot:     %u\n", active);
+  jref["active_slot"] = active;
+  if (next) {
+    jout("Next Reset Slot: %u\n", next);
+    jref["next_reset_slot"] = next;
+  }
+  jout("Slot Firmware\n");
+  for (unsigned i = 0; i < nslots; i++) {
+    std::string fw = nvme_ascii(b.data() + 8 + i * 8, 8);
+    json::ref jrefi = jref["table"][i];
+    jrefi["slot"] = i + 1;
+    jrefi["active"] = (active == i + 1);
+    if (i == 0)
+      jrefi["read_only"] = slot1_ro;
+    if (!fw.empty())
+      jrefi["firmware"] = fw;
+    std::string flags;
+    if (active == i + 1)
+      flags += " (active)";
+    if (i == 0 && slot1_ro)
+      flags += " (read-only)";
+    if (flags.empty())
+      jout(" %u   %s\n", i + 1, (fw.empty() ? "-" : fw.c_str()));
+    else
+      jout(" %u   %-8s%s\n", i + 1, (fw.empty() ? "-" : fw.c_str()), flags.c_str());
+  }
+  jout("\n");
+  return true;
+}
+
 int nvmePrintMain(nvme_device * device, const nvme_print_options & options)
 {
   if (!(   options.drive_info || options.drive_capabilities
         || options.smart_check_status || options.smart_vendor_attrib
         || options.smart_selftest_log || options.error_log_entries
-        || options.log_page_size || options.smart_selftest_type     )) {
+        || options.log_page_size || options.smart_selftest_type
+        || options.fw_slot_log                                      )) {
     pout("NVMe device successfully opened\n\n"
          "Use 'smartctl -a' (or '-x') to print SMART (and more) information\n\n");
     return 0;
@@ -909,6 +982,12 @@ int nvmePrintMain(nvme_device * device, const nvme_print_options & options)
       if (self_test_log.current_operation & 0xf)
         self_test_completion = self_test_log.current_completion & 0x7f;
     }
+  }
+
+  // Print additional logs
+  if (options.fw_slot_log) {
+    if (!print_fw_slot_log(device, id_ctrl, lpo_sup))
+      retval |= FAILSMART;
   }
 
   // Dump log page

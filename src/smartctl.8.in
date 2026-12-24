@@ -292,7 +292,10 @@ and for SCSI tape drives and changers, add \*(Aq\-l tapedevstat\*(Aq.
 .Sp
 For NVMe, this is equivalent to
 .br
-\*(Aq\-H \-i \-c \-A \-l error \-l selftest\*(Aq.
+\*(Aq\-H \-i \-c \-A \-l error \-l selftest \-l fwslot\*(Aq.
+.br
+[NEW EXPERIMENTAL SMARTCTL 8.0 FEATURE]
+\*(Aq\-l fwslot\*(Aq is included.
 .TP
 .B \-\-scan
 Scans for devices and prints each device name, device type and protocol
@@ -1713,6 +1716,12 @@ PAGE is a hexadecimal number in the range from 0x1 to 0xff.
 SIZE is a hexadecimal number in the range from 0x4 to 0x4000 (16 KiB).
 \fBWARNING: Do not specify the identifier of an unknown log page.
 Reading a log page may have undesirable side effects.\fP
+.Sp
+[NEW EXPERIMENTAL SMARTCTL 8.0 FEATURE]
+.I fwslot
+\- [NVMe only] prints the Firmware Slot Information log (0x03):
+active slot, slot activated at next reset and firmware revision of each slot.
+This log is included in \*(Aq\-x\*(Aq.
 .Sp
 .I ssd
 \- [ATA] prints the Solid State Device Statistics log page.
