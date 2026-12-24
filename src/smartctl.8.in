@@ -1723,6 +1723,12 @@ Reading a log page may have undesirable side effects.\fP
 active slot, slot activated at next reset and firmware revision of each slot.
 This log is included in \*(Aq\-x\*(Aq.
 .Sp
+[NEW EXPERIMENTAL SMARTCTL 8.0 FEATURE]
+.I cmdeffects
+\- [NVMe only] prints the Commands Supported and Effects log (0x05):
+supported Admin and I/O commands and their effects.
+The log is only read if supported (Identify Controller, LPA bit 1).
+.Sp
 .I ssd
 \- [ATA] prints the Solid State Device Statistics log page.
 This has the same effect as \*(Aq\-l devstat,7\*(Aq, see above.

@@ -841,13 +841,113 @@ static bool print_fw_slot_log(nvme_device * device, const nvme_id_ctrl & id_ctrl
   return true;
 }
 
+static const char * nvme_admin_cmd_name(unsigned op)
+{
+  switch (op) {
+    case 0x00: return "Delete I/O Submission Queue";
+    case 0x01: return "Create I/O Submission Queue";
+    case 0x02: return "Get Log Page";
+    case 0x04: return "Delete I/O Completion Queue";
+    case 0x05: return "Create I/O Completion Queue";
+    case 0x06: return "Identify";
+    case 0x08: return "Abort";
+    case 0x09: return "Set Features";
+    case 0x0a: return "Get Features";
+    case 0x0c: return "Asynchronous Event Request";
+    case 0x0d: return "Namespace Management";
+    case 0x10: return "Firmware Commit";
+    case 0x11: return "Firmware Image Download";
+    case 0x14: return "Device Self-test";
+    case 0x15: return "Namespace Attachment";
+    case 0x18: return "Keep Alive";
+    case 0x19: return "Directive Send";
+    case 0x1a: return "Directive Receive";
+    case 0x1c: return "Virtualization Management";
+    case 0x1d: return "NVMe-MI Send";
+    case 0x1e: return "NVMe-MI Receive";
+    case 0x20: return "Capacity Management";
+    case 0x24: return "Lockdown";
+    case 0x7c: return "Doorbell Buffer Config";
+    case 0x7f: return "Fabrics Commands";
+    case 0x80: return "Format NVM";
+    case 0x81: return "Security Send";
+    case 0x82: return "Security Receive";
+    case 0x84: return "Sanitize";
+    case 0x86: return "Get LBA Status";
+    default:   return (op >= 0xc0 ? "Vendor specific" : "Unknown");
+  }
+}
+
+static const char * nvme_io_cmd_name(unsigned op)
+{
+  switch (op) {
+    case 0x00: return "Flush";
+    case 0x01: return "Write";
+    case 0x02: return "Read";
+    case 0x04: return "Write Uncorrectable";
+    case 0x05: return "Compare";
+    case 0x08: return "Write Zeroes";
+    case 0x09: return "Dataset Management";
+    case 0x0c: return "Verify";
+    case 0x0d: return "Reservation Register";
+    case 0x0e: return "Reservation Report";
+    case 0x11: return "Reservation Acquire";
+    case 0x15: return "Reservation Release";
+    case 0x18: return "Cancel";
+    case 0x19: return "Copy";
+    default:   return (op >= 0x80 ? "Vendor specific" : "Unknown");
+  }
+}
+
+// Commands Supported and Effects Log (0x05)
+static bool print_cmd_effects_log(nvme_device * device, bool lpo_sup)
+{
+  std::vector<uint8_t> b(4096);
+  if (!read_nvme_log(device, 0x05, b, lpo_sup, "Commands Supported and Effects Log"))
+    return false;
+
+  json::ref jref = jglb["nvme_commands_supported_and_effects_log"];
+  jout("Commands Supported and Effects (NVMe Log 0x05)\n");
+  for (int io = 0; io < 2; io++) {
+    jout("%s Commands:\n", (!io ? "Admin" : "I/O"));
+    jout("Opcode Name                          Effects\n");
+    json::ref jtab = jref[(!io ? "admin_commands" : "io_commands")];
+    unsigned cnt = 0;
+    for (unsigned op = 0; op < 256; op++) {
+      uint32_t e = sg_get_unaligned_le32(b.data() + io * 1024 + op * 4);
+      if (!(e & 0x1)) // CSUPP
+        continue;
+      const char * name = (!io ? nvme_admin_cmd_name(op) : nvme_io_cmd_name(op));
+      std::string s;
+      if (e & 0x02) s += " LBCC";
+      if (e & 0x04) s += " NCC";
+      if (e & 0x08) s += " NIC";
+      if (e & 0x10) s += " CCC";
+      unsigned cse = (e >> 16) & 0x7;
+      if (cse) s += strprintf(" CSE:%u", cse);
+      if (e & 0x80000) s += " UUID";
+      jout(" 0x%02x  %-30s%s\n", op, name, (s.empty() ? " -" : s.c_str()));
+      json::ref jrefi = jtab[cnt++];
+      jrefi["opcode"] = op;
+      jrefi["name"] = name;
+      jrefi["value"] = e;
+    }
+    if (!cnt)
+      jout(" (none)\n");
+  }
+  jout("Effects: LBCC: Logical Block Content Change, NCC: Namespace Capability Change,\n"
+       "         NIC: Namespace Inventory Change, CCC: Controller Capability Change,\n"
+       "         CSE: Command Submission and Execution restrictions, UUID: UUID Selection\n\n");
+  return true;
+}
+
 int nvmePrintMain(nvme_device * device, const nvme_print_options & options)
 {
   if (!(   options.drive_info || options.drive_capabilities
         || options.smart_check_status || options.smart_vendor_attrib
         || options.smart_selftest_log || options.error_log_entries
         || options.log_page_size || options.smart_selftest_type
-        || options.fw_slot_log                                      )) {
+        || options.fw_slot_log || options.cmd_effects_log           )) {
     pout("NVMe device successfully opened\n\n"
          "Use 'smartctl -a' (or '-x') to print SMART (and more) information\n\n");
     return 0;
@@ -987,6 +1087,12 @@ int nvmePrintMain(nvme_device * device, const nvme_print_options & options)
   // Print additional logs
   if (options.fw_slot_log) {
     if (!print_fw_slot_log(device, id_ctrl, lpo_sup))
+      retval |= FAILSMART;
+  }
+  if (options.cmd_effects_log) {
+    if (!(id_ctrl.lpa & 0x02))
+      pout("Commands Supported and Effects Log not supported\n\n");
+    else if (!print_cmd_effects_log(device, lpo_sup))
       retval |= FAILSMART;
   }
 

@@ -21,6 +21,10 @@ Work towards a more consistent and flexible API is in progress.
 is included in `smartctl -x`.
 The new JSON object `nvme_firmware_slot_log: {...}` has been added.
 
+- NVMe: `smartctl -l cmdeffects` prints the decoded _Commands Supported and Effects_ log
+(0x05).
+The new JSON object `nvme_commands_supported_and_effects_log: {...}` has been added.
+
 - `smartctl -j`: the new JSON values `host_reads: {...}` and `host_writes: {...}` have been
 added for ATA and NVMe.
 

@@ -26,6 +26,7 @@ struct nvme_print_options
   unsigned char log_page = 0;
   unsigned log_page_size = 0;
   bool fw_slot_log = false; // '-l fwslot': Firmware Slot Information Log
+  bool cmd_effects_log = false; // '-l cmdeffects': Commands Supported and Effects Log
 };
 
 int nvmePrintMain(smartmon::nvme_device * device, const nvme_print_options & options);
