@@ -25,6 +25,10 @@ The new JSON object `nvme_firmware_slot_log: {...}` has been added.
 (0x05).
 The new JSON object `nvme_commands_supported_and_effects_log: {...}` has been added.
 
+- NVMe: `smartctl -l telemetry` prints the decoded _Telemetry Controller-Initiated_ log
+(0x08).
+The new JSON object `nvme_telemetry_controller_initiated_log: {...}` has been added.
+
 - `smartctl -j`: the new JSON values `host_reads: {...}` and `host_writes: {...}` have been
 added for ATA and NVMe.
 

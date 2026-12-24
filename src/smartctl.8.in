@@ -1729,6 +1729,14 @@ This log is included in \*(Aq\-x\*(Aq.
 supported Admin and I/O commands and their effects.
 The log is only read if supported (Identify Controller, LPA bit 1).
 .Sp
+[NEW EXPERIMENTAL SMARTCTL 8.0 FEATURE]
+.I telemetry
+\- [NVMe only] prints the header of the Telemetry Controller-Initiated log
+(0x08): sizes of the data areas, data available flag, generation number and
+reason identifier.
+The log is only read if supported (Identify Controller, LPA bit 3).
+The data areas are not read.
+.Sp
 .I ssd
 \- [ATA] prints the Solid State Device Statistics log page.
 This has the same effect as \*(Aq\-l devstat,7\*(Aq, see above.

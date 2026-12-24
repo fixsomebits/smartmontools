@@ -941,13 +941,69 @@ static bool print_cmd_effects_log(nvme_device * device, bool lpo_sup)
   return true;
 }
 
+// Telemetry Controller-Initiated Log (0x08), header only
+static bool print_telemetry_ctrl_log(nvme_device * device, bool lpo_sup)
+{
+  std::vector<uint8_t> b(512);
+  if (!read_nvme_log(device, 0x08, b, lpo_sup, "Telemetry Controller-Initiated Log"))
+    return false;
+
+  json::ref jref = jglb["nvme_telemetry_controller_initiated_log"];
+  jout("Telemetry Controller-Initiated Log (NVMe Log 0x08, header)\n");
+  if (b[0] != 0x08)
+    jout("Warning: unexpected Log Identifier 0x%02x\n", b[0]);
+  unsigned oui = b[5] | (b[6] << 8) | (b[7] << 16);
+  unsigned da1 = sg_get_unaligned_le16(b.data() +  8);
+  unsigned da2 = sg_get_unaligned_le16(b.data() + 10);
+  unsigned da3 = sg_get_unaligned_le16(b.data() + 12);
+  uint32_t da4 = sg_get_unaligned_le32(b.data() + 16);
+  jout("IEEE OUI Identifier:                0x%06x\n", oui);
+  jref["ieee_oui_identifier"] = oui;
+  jout("Data Area 1 Last Block:             %u\n", da1);
+  jout("Data Area 2 Last Block:             %u\n", da2);
+  jout("Data Area 3 Last Block:             %u\n", da3);
+  jref["data_area_1_last_block"] = da1;
+  jref["data_area_2_last_block"] = da2;
+  jref["data_area_3_last_block"] = da3;
+  if (da4) {
+    jout("Data Area 4 Last Block:             %u\n", da4);
+    jref["data_area_4_last_block"] = da4;
+  }
+  jout("Data Available:                     %s\n", (b[382] ? "Yes" : "No"));
+  jout("Data Generation Number:             %u\n", b[383]);
+  jref["data_available"] = !!b[382];
+  jref["data_generation_number"] = b[383];
+  // Reason Identifier: skip if empty (all zero or blank)
+  bool rsn = false, printable = true;
+  for (unsigned i = 384; i < 512; i++) {
+    if (b[i] && b[i] != ' ')
+      rsn = true;
+    if (b[i] && !(' ' <= b[i] && b[i] <= '~'))
+      printable = false;
+  }
+  if (rsn) {
+    if (printable) {
+      std::string r = nvme_ascii(b.data() + 384, 128);
+      jout("Reason Identifier:                  %s\n", r.c_str());
+      jref["reason_identifier"] = r;
+    }
+    else {
+      jout("Reason Identifier:\n");
+      dStrHex(b.data() + 384, 128, 0);
+    }
+  }
+  jout("\n");
+  return true;
+}
+
 int nvmePrintMain(nvme_device * device, const nvme_print_options & options)
 {
   if (!(   options.drive_info || options.drive_capabilities
         || options.smart_check_status || options.smart_vendor_attrib
         || options.smart_selftest_log || options.error_log_entries
         || options.log_page_size || options.smart_selftest_type
-        || options.fw_slot_log || options.cmd_effects_log           )) {
+        || options.fw_slot_log || options.cmd_effects_log
+        || options.telemetry_log                                    )) {
     pout("NVMe device successfully opened\n\n"
          "Use 'smartctl -a' (or '-x') to print SMART (and more) information\n\n");
     return 0;
@@ -1093,6 +1149,12 @@ int nvmePrintMain(nvme_device * device, const nvme_print_options & options)
     if (!(id_ctrl.lpa & 0x02))
       pout("Commands Supported and Effects Log not supported\n\n");
     else if (!print_cmd_effects_log(device, lpo_sup))
+      retval |= FAILSMART;
+  }
+  if (options.telemetry_log) {
+    if (!(id_ctrl.lpa & 0x08))
+      pout("Telemetry Controller-Initiated Log not supported\n\n");
+    else if (!print_telemetry_ctrl_log(device, lpo_sup))
       retval |= FAILSMART;
   }
 
