@@ -26,6 +26,10 @@ The new JSON object `nvme_features: {...}` has been added.
 - Windows: NVMe: the _Get Features_ command is now supported with the Microsoft NVMe driver
 (`stornvme.sys`) via `IOCTL_STORAGE_QUERY_PROPERTY`.
 
+- Windows: NVMe: devices behind Intel RST with VMD (`iaStorVD.sys`) or with PCIe storage
+remapping (`iaStorAC.sys`) are now supported via the NVMe pass-through of the RST driver.
+NVMe devices behind `iaStorAC.sys` are now detected as NVMe instead of ATA.
+
 - `smartctl -j`: the new JSON values `host_reads: {...}` and `host_writes: {...}` have been
 added for ATA and NVMe.
 

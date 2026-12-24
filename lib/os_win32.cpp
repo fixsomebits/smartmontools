@@ -4241,6 +4241,32 @@ static HANDLE intel_rst_open_port(HANDLE hdevice, SCSI_ADDRESS & sa)
   return h;
 }
 
+// Check whether device is an NVMe device accessible via Intel RST pass-through.
+// iaStorAC (PCIe storage remapping) reports these devices as BusTypeRAID
+// without vendor and supports SMART_GET_VERSION, so they would be detected
+// as ATA devices.
+static bool is_intel_rst_nvme(HANDLE hdevice)
+{
+  SCSI_ADDRESS sa{};
+  HANDLE h = intel_rst_open_port(hdevice, sa);
+  if (h == INVALID_HANDLE_VALUE)
+    return false;
+
+  unsigned char id[4096] = {};
+  nvme_cmd_in in;
+  in.set_data_in(nvme_admin_identify, id, sizeof(id));
+  in.cdw10 = 0x01; // CNS: Identify Controller
+  uint32_t dw0 = 0, dw3 = 0;
+  long err = intel_rst_nvme_ioctl(h, sa.PathId, sa.TargetId, sa.Lun, in, dw0, dw3);
+  CloseHandle(h);
+  if (err || ((dw3 >> 17) & 0x7ff))
+    return false;
+  // Plausibility: PCI Vendor ID and Model Number present
+  if (!(id[0] | id[1]) || id[24] <= ' ' || id[24] > '~')
+    return false;
+  return true;
+}
+
 bool win10_nvme_device::rst_open()
 {
   SCSI_ADDRESS sa{};
@@ -4726,6 +4752,10 @@ static win_dev_type get_controller_type(HANDLE hdevice, bool admin, GETVERSIONIN
       // Intel ICHxR RAID volume: reports SMART_GET_VERSION but does not support SMART_*
       if (is_intel_raid_volume(&data))
         return DEV_SCSI;
+      // NVMe device behind Intel RST (iaStorAC): reports SMART_GET_VERSION
+      // but does not support ATA pass-through
+      if (admin && is_intel_rst_nvme(hdevice))
+        return DEV_NVME;
       // LSI/3ware RAID volume: supports SMART_*
       if (admin && smart_get_version(hdevice, ata_version_ex) >= 0)
         return DEV_ATA;
