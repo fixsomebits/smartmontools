@@ -27,6 +27,7 @@ struct nvme_print_options
   unsigned log_page_size = 0;
   bool get_features = false; // '-g all': current values of NVMe features
   bool fw_slot_log = false; // '-l fwslot': Firmware Slot Information Log
+  bool cmd_effects_log = false; // '-l cmdeffects': Commands Supported and Effects Log
 };
 
 int nvmePrintMain(smartmon::nvme_device * device, const nvme_print_options & options);
