@@ -66,6 +66,10 @@ The new JSON object `nvme_sanitize_status_log: {...}` has been added.
 Extended_ log (0xC0).
 The new JSON object `nvme_ocp_smart_extended_log: {...}` has been added.
 
+- Windows: NVMe: devices behind Intel RST with VMD (`iaStorVD.sys`) or with PCIe storage
+remapping (`iaStorAC.sys`) are now supported via the NVMe pass-through of the RST driver.
+NVMe devices behind `iaStorAC.sys` are now detected as NVMe instead of ATA.
+
 - `smartctl -j`: the new JSON values `host_reads: {...}` and `host_writes: {...}` have been
 added for ATA and NVMe.
 
