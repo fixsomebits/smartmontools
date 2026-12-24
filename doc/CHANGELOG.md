@@ -16,6 +16,14 @@ The new JSON object `nvme_features: {...}` has been added.
 - Windows: NVMe: the _Get Features_ command is now supported with the Microsoft NVMe driver
 (`stornvme.sys`) via `IOCTL_STORAGE_QUERY_PROPERTY`.
 
+- NVMe: logs larger than 4 KiB (e.g. Error Information Log with more than 64
+entries) are now read with a single command if the device or the pass-through layer
+does not support _Log Page Offset_.
+Previously only the first 4 KiB were read in this case.
+This also applies to the Microsoft NVMe driver on Windows which rejects all
+requests with nonzero offset.
+The single command is not used for USB bridges (`-d snt*`).
+
 ## smartmontools 8.0 (2026-12-31)
 
 **Full Changelog**:
