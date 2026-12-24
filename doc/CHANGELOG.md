@@ -5,6 +5,13 @@
 **Full Changelog**:
 [8.0...pre-8.1](https://github.com/smartmontools/smartmontools/compare/v8.0...HEAD)
 
+### What's new
+
+- NVMe: `smartctl -c` now prints the _Format NVM Attributes_ (FNA, e.g. cryptographic erase
+supported) and the _Sanitize Capabilities_ (SANICAP) from the _Identify Controller_ data structure.
+The new JSON objects `nvme_format_nvm_attributes: {...}` and `nvme_sanitize_capabilities: {...}`
+have been added.
+
 ## smartmontools 8.0 (2026-12-31)
 
 **Full Changelog**:
