@@ -996,6 +996,80 @@ static bool print_telemetry_ctrl_log(nvme_device * device, bool lpo_sup)
   return true;
 }
 
+static const char * fmt_est_time(char (& buf)[32], uint32_t t)
+{
+  if (t == 0xffffffff)
+    return "not reported";
+  if (!t)
+    return "0 (completes with command)";
+  snprintf(buf, sizeof(buf), "%u s", t);
+  return buf;
+}
+
+// Sanitize Status Log (0x81)
+static bool print_sanitize_log(nvme_device * device, const nvme_id_ctrl & id_ctrl, bool lpo_sup)
+{
+  std::vector<uint8_t> b(512);
+  if (!read_nvme_log(device, 0x81, b, lpo_sup, "Sanitize Status Log"))
+    return false;
+
+  json::ref jref = jglb["nvme_sanitize_status_log"];
+  unsigned sprog = sg_get_unaligned_le16(b.data() + 0);
+  unsigned sstat = sg_get_unaligned_le16(b.data() + 2);
+  unsigned st = sstat & 0x7;
+  static const char * const status_names[] = {
+    "Never sanitized", "Completed successfully", "In progress", "Failed",
+    "Completed successfully (No-Deallocate ignored)"
+  };
+  const char * stn = (st < 5 ? status_names[st] : "Reserved");
+  uint32_t cap = id_ctrl.sanicap;
+
+  jout("Sanitize Status (NVMe Log 0x81)\n");
+  std::string caps;
+  if (cap & 0x1) caps += " Crypto_Erase";
+  if (cap & 0x2) caps += " Block_Erase";
+  if (cap & 0x4) caps += " Overwrite";
+  jout("Sanitize Capabilities:             %s\n", caps.c_str());
+  jout("Most Recent Sanitize Operation:     %s", stn);
+  if (st == 2)
+    jout(" (%u%%)", (unsigned)(sprog * 100ULL / 65536));
+  jout("\n");
+  jref["status"]["value"] = st;
+  jref["status"]["string"] = stn;
+  if (st == 2)
+    jref["progress_percent"] = (unsigned)(sprog * 100ULL / 65536);
+  if ((sstat >> 3) & 0x1f) {
+    jout("Overwrite Passes Completed:         %u\n", (sstat >> 3) & 0x1f);
+    jref["overwrite_passes_completed"] = (sstat >> 3) & 0x1f;
+  }
+  jout("Global Data Erased:                 %s\n", ((sstat & 0x100) ? "Yes" : "No"));
+  jref["global_data_erased"] = !!(sstat & 0x100);
+
+  char tb[32];
+  static const struct { unsigned off, capbit; const char * name, * jname; } est[] = {
+    {  8, 0x4, "Overwrite",                 "overwrite" },
+    { 12, 0x2, "Block Erase",               "block_erase" },
+    { 16, 0x1, "Crypto Erase",              "crypto_erase" },
+    { 20, 0x4, "Overwrite No-Dealloc",      "overwrite_no_deallocate" },
+    { 24, 0x2, "Block Erase No-Dealloc",    "block_erase_no_deallocate" },
+    { 28, 0x1, "Crypto Erase No-Dealloc",   "crypto_erase_no_deallocate" },
+  };
+  // No-Deallocate estimates are only valid if NODMMAS (SANICAP bits 31:30) is 10b
+  bool nd_valid = (((cap >> 30) & 0x3) == 0x2);
+  for (const auto & e : est) {
+    if (!(cap & e.capbit))
+      continue;
+    if (e.off >= 20 && !nd_valid)
+      continue;
+    uint32_t t = sg_get_unaligned_le32(b.data() + e.off);
+    jout("Est. Time %-26s%s\n", (std::string(e.name) + ":").c_str(), fmt_est_time(tb, t));
+    if (t != 0xffffffff)
+      jref["estimated_time_seconds"][e.jname] = t;
+  }
+  jout("\n");
+  return true;
+}
+
 int nvmePrintMain(nvme_device * device, const nvme_print_options & options)
 {
   if (!(   options.drive_info || options.drive_capabilities
@@ -1003,7 +1077,7 @@ int nvmePrintMain(nvme_device * device, const nvme_print_options & options)
         || options.smart_selftest_log || options.error_log_entries
         || options.log_page_size || options.smart_selftest_type
         || options.fw_slot_log || options.cmd_effects_log
-        || options.telemetry_log                                    )) {
+        || options.telemetry_log || options.sanitize_log            )) {
     pout("NVMe device successfully opened\n\n"
          "Use 'smartctl -a' (or '-x') to print SMART (and more) information\n\n");
     return 0;
@@ -1155,6 +1229,14 @@ int nvmePrintMain(nvme_device * device, const nvme_print_options & options)
     if (!(id_ctrl.lpa & 0x08))
       pout("Telemetry Controller-Initiated Log not supported\n\n");
     else if (!print_telemetry_ctrl_log(device, lpo_sup))
+      retval |= FAILSMART;
+  }
+  if (options.sanitize_log) {
+    if (!(id_ctrl.sanicap & 0x7)) {
+      if (!options.sanitize_log_if_sup)
+        pout("Sanitize Status Log not supported\n\n");
+    }
+    else if (!print_sanitize_log(device, id_ctrl, lpo_sup))
       retval |= FAILSMART;
   }
 

@@ -28,6 +28,8 @@ struct nvme_print_options
   bool fw_slot_log = false; // '-l fwslot': Firmware Slot Information Log
   bool cmd_effects_log = false; // '-l cmdeffects': Commands Supported and Effects Log
   bool telemetry_log = false; // '-l telemetry': Telemetry Controller-Initiated Log header
+  bool sanitize_log = false; // '-l sanitize': Sanitize Status Log
+  bool sanitize_log_if_sup = false; // '-x': no message if not supported
 };
 
 int nvmePrintMain(smartmon::nvme_device * device, const nvme_print_options & options);

@@ -292,10 +292,10 @@ and for SCSI tape drives and changers, add \*(Aq\-l tapedevstat\*(Aq.
 .Sp
 For NVMe, this is equivalent to
 .br
-\*(Aq\-H \-i \-c \-A \-l error \-l selftest \-l fwslot\*(Aq.
+\*(Aq\-H \-i \-c \-A \-l error \-l selftest \-l fwslot \-l sanitize\*(Aq.
 .br
 [NEW EXPERIMENTAL SMARTCTL 8.0 FEATURE]
-\*(Aq\-l fwslot\*(Aq is included.
+\*(Aq\-l fwslot\*(Aq and \*(Aq\-l sanitize\*(Aq (if supported) are included.
 .TP
 .B \-\-scan
 Scans for devices and prints each device name, device type and protocol
@@ -1736,6 +1736,14 @@ The log is only read if supported (Identify Controller, LPA bit 1).
 reason identifier.
 The log is only read if supported (Identify Controller, LPA bit 3).
 The data areas are not read.
+.Sp
+[NEW EXPERIMENTAL SMARTCTL 8.0 FEATURE]
+.I sanitize
+\- [NVMe only] prints the Sanitize Status log (0x81): status and progress of
+the most recent sanitize operation and estimated times of the supported
+sanitize methods.
+The log is only read if sanitize is supported (Identify Controller, SANICAP).
+This log is included in \*(Aq\-x\*(Aq if sanitize is supported.
 .Sp
 .I ssd
 \- [ATA] prints the Solid State Device Statistics log page.

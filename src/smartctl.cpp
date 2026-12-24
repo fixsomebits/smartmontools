@@ -187,7 +187,7 @@ static void Usage()
 "        scttempint,N[,p], scterc[,N,M][,p|reset], devstat[,N], defects[,N],\n"
 "        ssd, gplog,N[,RANGE], smartlog,N[,RANGE], nvmelog,N,SIZE\n"
 "        tapedevstat, zdevstat, envrep, farm,\n"
-"        fwslot, cmdeffects, telemetry\n\n"
+"        fwslot, cmdeffects, telemetry, sanitize\n\n"
 "  -v N,OPTION , --vendorattribute=N,OPTION                            (ATA)\n"
 "        Set display OPTION for vendor Attribute N (see man page)\n\n"
 "  -F TYPE, --firmwarebug=TYPE                                         (ATA)\n"
@@ -256,7 +256,7 @@ static std::string getvalidarglist(int opt)
            "scterc[,N,M][,p|reset], devstat[,N], defects[,N], "
            "ssd, gplog,N[,RANGE], smartlog,N[,RANGE], "
            "nvmelog,N,SIZE, tapedevstat, zdevstat, envrep, farm, "
-           "fwslot, cmdeffects, telemetry";
+           "fwslot, cmdeffects, telemetry, sanitize";
   case 'P':
     return "use, ignore, show, showall";
   case 't':
@@ -697,6 +697,9 @@ static int parse_options(int argc, char** argv, const char * & type,
       else if (!strcmp(optarg, "telemetry")) {
         nvmeopts.telemetry_log = true;
       }
+      else if (!strcmp(optarg, "sanitize")) {
+        nvmeopts.sanitize_log = true;
+      }
 
       else if (str_starts_with(optarg, "nvmelog,")) {
         int n = -1, len = strlen(optarg);
@@ -776,6 +779,7 @@ static int parse_options(int argc, char** argv, const char * & type,
       ataopts.get_dsn = true;
       scsiopts.get_rcd = scsiopts.get_wce = true;
       nvmeopts.fw_slot_log = true;
+      nvmeopts.sanitize_log = nvmeopts.sanitize_log_if_sup = true;
       scsiopts.smart_background_log = true;
       scsiopts.smart_ss_media_log = true;
       scsiopts.sasphy = true;

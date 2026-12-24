@@ -29,6 +29,10 @@ The new JSON object `nvme_commands_supported_and_effects_log: {...}` has been ad
 (0x08).
 The new JSON object `nvme_telemetry_controller_initiated_log: {...}` has been added.
 
+- NVMe: `smartctl -l sanitize` prints the decoded _Sanitize Status_ log (0x81) and is
+included in `smartctl -x` if sanitize is supported.
+The new JSON object `nvme_sanitize_status_log: {...}` has been added.
+
 - `smartctl -j`: the new JSON values `host_reads: {...}` and `host_writes: {...}` have been
 added for ATA and NVMe.
 
