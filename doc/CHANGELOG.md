@@ -7,6 +7,12 @@
 
 ### What's new
 
+- NVMe: `smartctl -g all` and `smartctl -x` now print the current values of supported
+features (_Get Features_ command).
+Only mandatory features and optional features indicated as supported by the _Identify Controller_
+data structure are read.
+The new JSON object `nvme_features: {...}` has been added.
+
 - Windows: NVMe: the _Get Features_ command is now supported with the Microsoft NVMe driver
 (`stornvme.sys`) via `IOCTL_STORAGE_QUERY_PROPERTY`.
 
