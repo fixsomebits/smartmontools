@@ -4123,7 +4123,7 @@ bool win10_nvme_device::close()
 // Log Page Offset (CDW12/13) is ignored by these drivers.
 // The IOCTL is only sent to SCSI ports with miniport driver "iaStor*" and only
 // for the commands tested with these drivers (Identify, Get Log Page,
-// Get Features).
+// Get Features, Device Self-test).
 
 const unsigned intel_nvme_hdr_size = 0xa4;
 const unsigned intel_nvme_cqe_offset = 0x61;
@@ -4284,6 +4284,7 @@ bool win10_nvme_device::nvme_rst_pass_through(const nvme_cmd_in & in, nvme_cmd_o
     case nvme_admin_identify:
     case nvme_admin_get_log_page:
     case nvme_admin_get_features:
+    case nvme_admin_dev_self_test: // Start and abort, no data transfer
       break;
     default: // Not tested with Intel RST
       return set_err(ENOSYS, "NVMe admin command 0x%02x not supported by Intel RST pass-through",
