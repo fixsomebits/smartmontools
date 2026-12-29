@@ -609,6 +609,12 @@ The integer N (0 to 255) is the SCSI target id of the drive, the device name
 is /dev/bus/P, where P is the number from "\e\e.\eScsiP:".
 Use \*(Aq\-\-scan\*(Aq to list these drives.
 Self-tests are not supported.
+.I megaraid,N
+\- [Windows only] [NEW EXPERIMENTAL SMARTCTL FEATURE]
+the device is a physical disk connected to a Broadcom/LSI MegaRAID or Dell PERC controller.
+The integer N (0 to 255) is the device id of the disk.
+The device name is /dev/bus/P, where P is the number from "\e\e.\eScsiP:".
+Use \*(Aq\-\-scan\*(Aq to list these disks.
 .Sp
 .\" %ENDIF OS Windows Cygwin
 .\" %IF OS Linux Windows Cygwin

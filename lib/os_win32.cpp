@@ -34,6 +34,7 @@
 #endif
 
 #include <errno.h>
+#include <algorithm>
 
 #ifdef _DEBUG
 #include <assert.h>
@@ -4413,6 +4414,320 @@ static int open_error_to_errno(DWORD err)
 
 
 /////////////////////////////////////////////////////////////////////////////
+// win_megaraid_device
+// Broadcom/LSI MegaRAID, Dell PERC and other controllers which use a "megasas" driver.
+// The layout of the IOCTL_SCSI_MINIPORT buffer is based on the one used by CrystalDiskInfo
+// (MIT License).  See also megaraid.h and class linux_megaraid_device.
+
+const unsigned MFI_CMD_PD_SCSI_IO = 0x04;
+const unsigned MFI_CMD_DCMD = 0x05;
+const unsigned MFI_STAT_OK = 0x00;
+const unsigned MFI_STAT_DEVICE_NOT_FOUND = 0x0c;
+const unsigned MFI_DCMD_PD_GET_LIST = 0x02010000;
+const unsigned MFI_FRAME_DIR_WRITE = 0x0008;
+const unsigned MFI_FRAME_DIR_READ = 0x0010;
+
+#pragma pack(1)
+// Both frame types have the same size up to the data
+struct MEGASAS_IOCTL_HEADER
+{
+  SRB_IO_CONTROL SrbIoCtrl;
+  union {
+    struct {
+      uint8_t  cmd, sense_len, cmd_status, scsi_status;
+      uint8_t  target_id, lun, cdb_len, sge_count;
+      uint32_t context, pad_0;
+      uint16_t flags, timeout;
+      uint32_t data_xfer_len;
+      uint32_t sense_offset_lo, sense_offset_hi;
+      uint8_t  cdb[16];
+    } pthru;
+    struct {
+      uint8_t  cmd, reserved_0, cmd_status, reserved_1[4], sge_count;
+      uint32_t context, pad_0;
+      uint16_t flags, timeout;
+      uint32_t data_xfer_len;
+      uint32_t opcode;
+      uint8_t  mbox[12];
+    } dcmd;
+    uint8_t raw[160]; // Frame and sense data
+  } frame;
+};
+
+struct MEGASAS_PD_ADDRESS
+{
+  uint16_t device_id, encl_device_id;
+  uint8_t  encl_index, slot_number;
+  uint8_t  scsi_dev_type; // 0 = disk
+  uint8_t  connect_port_bitmap;
+  uint64_t sas_addr[2];
+};
+
+struct MEGASAS_PD_LIST_HEADER
+{
+  uint32_t size;  // Size of the complete list in bytes
+  uint32_t count; // Number of MEGASAS_PD_ADDRESS entries
+};
+#pragma pack()
+
+SMARTMON_ASSERT_SIZEOF(MEGASAS_IOCTL_HEADER, 28 + 160);
+SMARTMON_ASSERT_SIZEOF(MEGASAS_PD_ADDRESS, 24);
+SMARTMON_ASSERT_SIZEOF(MEGASAS_PD_LIST_HEADER, 8);
+
+const unsigned megasas_data_size = 4096; // Size of data buffer known to work
+const unsigned megasas_max_pds = 1024; // Sanity check for size of drive list
+
+// Return true if the miniport driver of SCSI port N is one of the MegaRAID drivers:
+// megasas*, MegaSas35i, percsas*, ...
+static bool is_megasas_port(unsigned port)
+{
+  char driver[32];
+  if (!get_scsi_port_driver(port, driver))
+    return false;
+  if (scsi_debugmode > 1)
+    lib_printf("  Scsi Port %u: Driver=\"%s\"\n", port, driver);
+  return (!strnicmp(driver, "megasas", 7) || !strnicmp(driver, "percsas", 7));
+}
+
+// Send frame set up in 'buf', data starts behind MEGASAS_IOCTL_HEADER.
+// Return Windows error or 0 on success.  'num_out' is the number of data bytes returned.
+static long megasas_ioctl(HANDLE fh, std::vector<uint8_t> & buf, unsigned data_len, unsigned & num_out)
+{
+  MEGASAS_IOCTL_HEADER * hdr = reinterpret_cast<MEGASAS_IOCTL_HEADER *>(buf.data());
+  hdr->SrbIoCtrl.HeaderLength = sizeof(SRB_IO_CONTROL);
+  memcpy(hdr->SrbIoCtrl.Signature, "LSILOGIC", 8);
+  // Driver expects this length including the SRB_IO_CONTROL
+  hdr->SrbIoCtrl.Length = sizeof(MEGASAS_IOCTL_HEADER) + data_len;
+
+  DWORD returned = 0;
+  num_out = 0;
+  if (!DeviceIoControl(fh, IOCTL_SCSI_MINIPORT, buf.data(), buf.size(), buf.data(), buf.size(),
+                       &returned, (OVERLAPPED *)0)) {
+    long err = GetLastError();
+    if (scsi_debugmode > 1)
+      lib_printf("  IOCTL_SCSI_MINIPORT(LSILOGIC) failed, Error=%ld\n", err);
+    return (err ? err : ERROR_GEN_FAILURE);
+  }
+  if (scsi_debugmode > 1)
+    lib_printf("  IOCTL_SCSI_MINIPORT(LSILOGIC): ReturnCode=0x%08x, returned=%u, cmd_status=0x%02x\n",
+               (unsigned)hdr->SrbIoCtrl.ReturnCode, (unsigned)returned, hdr->frame.pthru.cmd_status);
+  if (returned < sizeof(MEGASAS_IOCTL_HEADER))
+    return ERROR_INVALID_DATA;
+  num_out = returned - sizeof(MEGASAS_IOCTL_HEADER);
+  return 0;
+}
+
+// Get device ids of all physical disks of the controller at SCSI port N.
+static bool megasas_get_disks(unsigned port, std::vector<unsigned> & disks)
+{
+  disks.clear();
+  HANDLE h = open_scsi_port(port, scsi_debugmode > 1);
+  if (h == INVALID_HANDLE_VALUE)
+    return false;
+
+  bool ok = false;
+  for (unsigned size = 1024, tries = 0; tries < 3; tries++) {
+    std::vector<uint8_t> buf(sizeof(MEGASAS_IOCTL_HEADER) + std::max(size, megasas_data_size));
+    MEGASAS_IOCTL_HEADER * hdr = reinterpret_cast<MEGASAS_IOCTL_HEADER *>(buf.data());
+    hdr->frame.dcmd.cmd = MFI_CMD_DCMD;
+    hdr->frame.dcmd.data_xfer_len = size;
+    hdr->frame.dcmd.opcode = MFI_DCMD_PD_GET_LIST;
+
+    unsigned num_out = 0;
+    if (megasas_ioctl(h, buf, size, num_out) || hdr->frame.dcmd.cmd_status != MFI_STAT_OK)
+      break;
+
+    num_out = std::min(num_out, size);
+    MEGASAS_PD_LIST_HEADER list;
+    if (num_out < sizeof(list))
+      break;
+    const uint8_t * data = buf.data() + sizeof(MEGASAS_IOCTL_HEADER);
+    memcpy(&list, data, sizeof(list));
+    const unsigned max_size = sizeof(list) + megasas_max_pds * sizeof(MEGASAS_PD_ADDRESS);
+    if (list.size > max_size)
+      break;
+    if (list.size > size) {
+      size = list.size; // Retry with larger buffer
+      continue;
+    }
+
+    // Never trust more than what was returned
+    num_out = std::min(num_out, (unsigned)list.size);
+    for (unsigned i = 0; i < list.count; i++) {
+      size_t offset = sizeof(list) + i * sizeof(MEGASAS_PD_ADDRESS);
+      if (offset + sizeof(MEGASAS_PD_ADDRESS) > num_out)
+        break;
+      MEGASAS_PD_ADDRESS addr;
+      memcpy(&addr, data + offset, sizeof(addr));
+      if (scsi_debugmode > 1)
+        lib_printf("  MegaRAID: DeviceId=%u, Enclosure=%u, Slot=%u, Type=0x%02x\n", addr.device_id,
+                   addr.encl_device_id, addr.slot_number, addr.scsi_dev_type);
+      if (addr.scsi_dev_type || addr.device_id > 0xff) // Enclosure, ... or not supported by pass-through
+        continue;
+      disks.push_back(addr.device_id);
+    }
+    ok = true;
+    break;
+  }
+  CloseHandle(h);
+  return ok;
+}
+
+class win_megaraid_device
+: public /*implements*/ scsi_device,
+  public /*extends*/ win_smart_device
+{
+public:
+  win_megaraid_device(smart_interface * intf, const char * dev_name, unsigned port, unsigned disknum);
+
+  virtual bool open() override;
+
+  virtual smart_device * autodetect_open() override;
+
+  virtual bool scsi_pass_through(scsi_cmnd_io * iop) override;
+
+private:
+  unsigned m_port;    ///< N from "\\.\ScsiN:"
+  unsigned m_disknum; ///< MegaRAID device id
+};
+
+win_megaraid_device::win_megaraid_device(smart_interface * intf, const char * dev_name,
+  unsigned port, unsigned disknum)
+: smart_device(intf, dev_name, "megaraid", "megaraid"),
+  m_port(port), m_disknum(disknum)
+{
+  set_info().info_name = strprintf("%s [megaraid_disk_%02u]", dev_name, m_disknum);
+  set_info().dev_type = strprintf("megaraid,%u", m_disknum);
+}
+
+bool win_megaraid_device::open()
+{
+  HANDLE h = open_scsi_port(m_port, scsi_debugmode > 1);
+  if (h == INVALID_HANDLE_VALUE) {
+    DWORD err = GetLastError();
+    return set_err(open_error_to_errno(err), "\\\\.\\Scsi%u: Open failed, Error=%u", m_port, (unsigned)err);
+  }
+  set_fh(h);
+  return true;
+}
+
+smart_device * win_megaraid_device::autodetect_open()
+{
+  if (!open())
+    return this;
+
+  // Use INQUIRY to detect SATA drives
+  unsigned char inq[64] = {};
+  const int req_len = 36;
+  if (scsiStdInquiry(this, inq, req_len)) {
+    close();
+    set_err(EIO, "INQUIRY failed");
+    return this;
+  }
+  int len = std::min(inq[4] + 5, req_len);
+  if (len < req_len)
+    return this;
+
+  ata_device * newdev = get_smart_interface().autodetect_sat_device(this, inq, len);
+  if (newdev) // NOTE: 'this' is now owned by '*newdev'
+    return newdev;
+  return this;
+}
+
+bool win_megaraid_device::scsi_pass_through(scsi_cmnd_io * iop)
+{
+  if (scsi_debugmode > 0) {
+    const char * np = scsi_get_opcode_name(iop->cmnd);
+    std::string s;
+    for (unsigned k = 0; k < iop->cmnd_len; k++)
+      s += strprintf("%02x ", iop->cmnd[k]);
+    lib_printf(" [%s: %s]\n", (np ? np : "<unknown opcode>"), s.c_str());
+  }
+
+  // Controller rejects Test Unit Ready
+  if (iop->cmnd[0] == TEST_UNIT_READY)
+    return true;
+
+  if (iop->cmnd[0] == SAT_ATA_PASSTHROUGH_12 || iop->cmnd[0] == SAT_ATA_PASSTHROUGH_16) {
+    // Controller does not return ATA output registers in SAT sense data
+    if (iop->cmnd[2] & (1 << 5)) // chk_cond
+      return set_err(ENOSYS, "ATA return descriptor not supported by controller firmware");
+  }
+
+  // SMART WRITE LOG SECTOR causes media errors
+  if (   (   iop->cmnd[0] == SAT_ATA_PASSTHROUGH_16
+          && iop->cmnd[14] == ATA_SMART_CMD && iop->cmnd[3] == 0 && iop->cmnd[4] == ATA_SMART_WRITE_LOG_SECTOR)
+      || (   iop->cmnd[0] == SAT_ATA_PASSTHROUGH_12
+          && iop->cmnd[9] == ATA_SMART_CMD && iop->cmnd[3] == ATA_SMART_WRITE_LOG_SECTOR)                      ) {
+    if (!failuretest_permissive)
+      return set_err(ENOSYS, "SMART WRITE LOG SECTOR may cause problems, try with -T permissive to force");
+  }
+
+  // Larger transfers were not tested
+  if (iop->dxfer_len > megasas_data_size)
+    return set_err(ENOSYS, "MegaRAID: transfer size %u not supported", (unsigned)iop->dxfer_len);
+
+  std::vector<uint8_t> buf(sizeof(MEGASAS_IOCTL_HEADER) + megasas_data_size);
+  MEGASAS_IOCTL_HEADER * hdr = reinterpret_cast<MEGASAS_IOCTL_HEADER *>(buf.data());
+  auto & pthru = hdr->frame.pthru;
+  if (iop->cmnd_len > sizeof(pthru.cdb))
+    return set_err(EINVAL, "MegaRAID: invalid CDB length %u", (unsigned)iop->cmnd_len);
+  if (m_disknum > 0xff)
+    return set_err(EINVAL, "MegaRAID: invalid device id %u", m_disknum);
+
+  pthru.cmd = MFI_CMD_PD_SCSI_IO;
+  pthru.cmd_status = 0xff;
+  pthru.target_id = (uint8_t)m_disknum;
+  pthru.cdb_len = (uint8_t)iop->cmnd_len;
+  memcpy(pthru.cdb, iop->cmnd, iop->cmnd_len);
+  uint8_t * data = buf.data() + sizeof(MEGASAS_IOCTL_HEADER);
+  switch (iop->dxfer_dir) {
+    case DXFER_NONE:
+      break;
+    case DXFER_FROM_DEVICE:
+      pthru.flags = MFI_FRAME_DIR_READ;
+      break;
+    case DXFER_TO_DEVICE:
+      pthru.flags = MFI_FRAME_DIR_WRITE;
+      memcpy(data, iop->dxferp, iop->dxfer_len);
+      break;
+    default:
+      return set_err(EINVAL, "MegaRAID: bad dxfer_dir");
+  }
+  unsigned data_len = (iop->dxfer_dir == DXFER_NONE ? 0 : iop->dxfer_len);
+  pthru.data_xfer_len = data_len;
+
+  unsigned num_out = 0;
+  long err = megasas_ioctl(get_fh(), buf, data_len, num_out);
+  if (err)
+    return set_err((err == ERROR_INVALID_FUNCTION ? ENOSYS : EIO),
+                   "IOCTL_SCSI_MINIPORT(LSILOGIC) failed, Error=%ld", err);
+
+  if (pthru.cmd_status == MFI_STAT_DEVICE_NOT_FOUND)
+    return set_err(ENODEV, "MegaRAID: Device %u does not exist", m_disknum);
+  if (pthru.cmd_status != MFI_STAT_OK)
+    return set_err(EIO, "MegaRAID: Device %u: cmd_status=0x%02x, scsi_status=0x%02x", m_disknum,
+                   pthru.cmd_status, pthru.scsi_status);
+
+  if (iop->dxfer_dir == DXFER_FROM_DEVICE) {
+    // Controller returns the actual size for short transfers
+    unsigned n = std::min({ num_out, data_len, (unsigned)pthru.data_xfer_len });
+    memset(iop->dxferp, 0, iop->dxfer_len);
+    memcpy(iop->dxferp, data, n);
+    iop->resid = (int)(iop->dxfer_len - n);
+    if (scsi_debugmode > 1) {
+      lib_printf("  Incoming data, len=%u, resid=%d%s:\n", n, iop->resid,
+                 (n > 256 ? " [only first 256 bytes shown]" : ""));
+      dStrHex(iop->dxferp, std::min(n, 256U), 1);
+    }
+  }
+  iop->scsi_status = 0;
+  iop->resp_sense_len = 0;
+  return true;
+}
+
+
+/////////////////////////////////////////////////////////////////////////////
 // win_vroc_nvme_device
 // Physical NVMe drives behind Intel VROC, including members of RAID volumes.
 // Same buffer as NVME_PASS_THROUGH_IOCTL with a different signature, the address of the
@@ -4489,6 +4804,7 @@ bool win_vroc_nvme_device::nvme_pass_through(const nvme_cmd_in & in, nvme_cmd_ou
   switch (in.opcode) {
     case nvme_admin_identify:
     case nvme_admin_get_log_page:
+    case nvme_admin_get_features:
       break;
     default: // Not tested
       return set_err(ENOSYS, "NVMe admin command 0x%02x not supported by Intel VROC pass-through", in.opcode);
@@ -4877,21 +5193,26 @@ smart_device * win_smart_interface::get_custom_smart_device(const char * name, c
     return 0;
   }
 
-  // Intel VROC?
-  if (str_starts_with(type, "vroc,")) {
+  // MegaRAID or Intel VROC?
+  for (bool vroc : { false, true }) {
+    const char * prefix = (vroc ? "vroc," : "megaraid,");
+    if (!str_starts_with(type, prefix))
+      continue;
     const unsigned max_id = 255;
     unsigned id = ~0U; n1 = -1;
-    const char * arg = type + sizeof("vroc,") - 1;
+    const char * arg = type + strlen(prefix);
     if (!(sscanf(arg, "%3u%n", &id, &n1) == 1 && n1 == (int)strlen(arg) && id <= max_id)) {
-      set_err(EINVAL, "Option '-d vroc,N' requires 0 <= N <= %u", max_id);
+      set_err(EINVAL, "Option '-d %sN' requires 0 <= N <= %u", prefix, max_id);
       return 0;
     }
     int port = get_bus_number(name);
     if (port < 0) {
-      set_err(EINVAL, "Option '-d vroc,N' requires device name /dev/bus/N");
+      set_err(EINVAL, "Option '-d %sN' requires device name /dev/bus/N", prefix);
       return 0;
     }
-    return new win_vroc_nvme_device(this, name, port, id);
+    if (vroc)
+      return new win_vroc_nvme_device(this, name, port, id);
+    return new win_megaraid_device(this, name, port, id);
   }
 
   return 0;
@@ -4899,7 +5220,7 @@ smart_device * win_smart_interface::get_custom_smart_device(const char * name, c
 
 std::string win_smart_interface::get_valid_custom_dev_types_str()
 {
-  return "aacraid,H,L,ID, areca,N[/E], vroc,N";
+  return "aacraid,H,L,ID, areca,N[/E], megaraid,N, vroc,N";
 }
 
 
@@ -5142,12 +5463,12 @@ bool win_smart_interface::scan_smart_devices(smart_device_list & devlist,
   }
 
   // Set valid types
-  bool ata, scsi, sat, usb, csmi, nvme, vroc;
+  bool ata, scsi, sat, usb, csmi, nvme, megaraid, vroc;
   if (!type) {
-    ata = scsi = usb = sat = csmi = nvme = vroc = true;
+    ata = scsi = usb = sat = csmi = nvme = megaraid = vroc = true;
   }
   else {
-    ata = scsi = usb = sat = csmi = nvme = vroc = false;
+    ata = scsi = usb = sat = csmi = nvme = megaraid = vroc = false;
     if (!strcmp(type, "ata"))
       ata = true;
     else if (!strcmp(type, "scsi"))
@@ -5160,12 +5481,14 @@ bool win_smart_interface::scan_smart_devices(smart_device_list & devlist,
       csmi = true;
     else if (!strcmp(type, "nvme"))
       nvme = true;
+    else if (!strcmp(type, "megaraid"))
+      megaraid = true;
     else if (!strcmp(type, "vroc"))
       vroc = true;
     else {
       set_err(EINVAL,
               "Invalid type '%s', valid arguments are: ata[,pd], scsi[,pd], "
-              "sat[,pd], usb[,pd], csmi, nvme, vroc, pd", type);
+              "sat[,pd], usb[,pd], csmi, nvme, megaraid, vroc, pd", type);
       return false;
     }
   }
@@ -5301,17 +5624,25 @@ bool win_smart_interface::scan_smart_devices(smart_device_list & devlist,
     }
   }
 
-  // Scan drives behind Intel VROC, only ports with the related driver are accessed
-  for (unsigned port = 0; vroc && port < 32; port++) {
-    if (!is_vroc_port(port))
-      continue;
+  // Scan physical drives of RAID controllers, only ports with the related driver are accessed
+  for (unsigned port = 0; (megaraid || vroc) && port < 32; port++) {
     snprintf(name, sizeof(name), "/dev/bus/%u", port);
-    for (unsigned target = 0; target < vroc_max_targets; target++) {
-      win_vroc_nvme_device test_dev(this, name, port, target);
-      if (!test_dev.open())
-        break;
-      if (test_dev.probe())
-        devlist.push_back( new win_vroc_nvme_device(this, name, port, target) );
+
+    if (megaraid && is_megasas_port(port)) {
+      std::vector<unsigned> disks;
+      megasas_get_disks(port, disks);
+      for (unsigned disknum : disks)
+        devlist.push_back( new win_megaraid_device(this, name, port, disknum) );
+    }
+
+    if (vroc && is_vroc_port(port)) {
+      for (unsigned target = 0; target < vroc_max_targets; target++) {
+        win_vroc_nvme_device test_dev(this, name, port, target);
+        if (!test_dev.open())
+          break;
+        if (test_dev.probe())
+          devlist.push_back( new win_vroc_nvme_device(this, name, port, target) );
+      }
     }
   }
   return true;
@@ -5340,6 +5671,8 @@ std::string win_smart_interface::get_app_examples(const char * appname)
          "                (Prints Attributes for physical drive 3 on 3ware 9000 RAID)\n"
          "  smartctl -A /dev/tw_cli/c0/p1\n"
          "            (Prints Attributes for 3ware controller 0, port 1 using tw_cli)\n"
+         "  smartctl -a -d megaraid,8 /dev/bus/1\n"
+         "        (Prints all information for disk 8 of the MegaRAID controller at Scsi1:)\n"
          "  smartctl --all --device=areca,3/1 /dev/arcmsr0\n"
          "           (Prints all SMART info for 3rd ATA disk of the 1st enclosure\n"
          "            on 1st Areca RAID controller)\n"

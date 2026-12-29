@@ -149,6 +149,9 @@ This allows to distinguish USB devices of different type which use the same USB 
 - Windows: the new device type `-d vroc,N` to support physical NVMe drives behind Intel VROC
 has been added.
 The device name is `/dev/bus/P`, where `P` is the number from `\\.\ScsiP:`.
+- Windows: the new device type `-d megaraid,N` to support physical drives behind Broadcom/LSI
+MegaRAID and Dell PERC controllers has been added.
+The device name is `/dev/bus/N` as on Linux, where `N` is the number from `\\.\ScsiN:`.
 These drives are included in `smartctl --scan`.
 This is experimental and has not been tested with a real controller yet.
 
