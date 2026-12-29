@@ -93,6 +93,12 @@ For now, this experimental feature needs to be enabled with the scan option `-d 
 - Windows: USB: detection of the _bcdDevice_ value has been added to the USB ID detection.
 This allows to distinguish USB devices of different type which use the same USB ID.
 
+- Windows: the new device type `-d megaraid,N` to support physical drives behind Broadcom/LSI
+MegaRAID and Dell PERC controllers has been added.
+The device name is `/dev/bus/N` as on Linux, where `N` is the number from `\\.\ScsiN:`.
+These drives are included in `smartctl --scan`.
+This is experimental and has not been tested with a real controller yet.
+
 - Windows installer: a GUI option and a command line flag (`/SO ...,syspath,...`) to add the
 installation directory to the System `PATH` instead of the User `PATH` has been added.
 
