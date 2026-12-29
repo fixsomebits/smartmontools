@@ -4359,6 +4359,194 @@ bool win10_nvme_device::nvme_pass_through(const nvme_cmd_in & in, nvme_cmd_out &
 }
 
 /////////////////////////////////////////////////////////////////////////////
+// Physical drives of RAID controllers which are accessed via "\\.\ScsiN:"
+
+// Get name of the miniport driver of SCSI port N.
+static bool get_scsi_port_driver(unsigned port, char (& driver)[32])
+{
+  char subkey[64];
+  snprintf(subkey, sizeof(subkey), "HARDWARE\\DEVICEMAP\\Scsi\\Scsi Port %u", port);
+  driver[0] = 0;
+  HKEY hkey = 0;
+  if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, subkey, 0, KEY_READ, &hkey) != ERROR_SUCCESS)
+    return false;
+  DWORD size = sizeof(driver) - 1, type = 0;
+  bool ok = (   RegQueryValueExA(hkey, "Driver", nullptr, &type, (LPBYTE)driver, &size) == ERROR_SUCCESS
+             && type == REG_SZ);
+  RegCloseKey(hkey);
+  driver[ok ? sizeof(driver) - 1 : 0] = 0;
+  return ok;
+}
+
+// Parse "/dev/bus/N" (same name as on Linux), return N or -1 on error.
+static int get_bus_number(const char * name)
+{
+  name = skipdev(name);
+  int n = -1, port = -1;
+  if (!(sscanf(name, "bus/%3d%n", &port, &n) == 1 && n == (int)strlen(name) && 0 <= port && port <= 255))
+    return -1;
+  return port;
+}
+
+// Open "\\.\ScsiN:"
+static HANDLE open_scsi_port(unsigned port, bool debug)
+{
+  char path[32];
+  snprintf(path, sizeof(path), "\\\\.\\Scsi%u:", port);
+  HANDLE h = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                         (SECURITY_ATTRIBUTES *)0, OPEN_EXISTING, 0, (HANDLE)0);
+  if (debug) {
+    DWORD err = GetLastError();
+    if (h == INVALID_HANDLE_VALUE)
+      lib_printf("  %s: Open failed, Error=%u\n", path, (unsigned)err);
+    else
+      lib_printf("  %s: successfully opened\n", path);
+    SetLastError(err); // for the caller
+  }
+  return h;
+}
+
+static int open_error_to_errno(DWORD err)
+{
+  return (err == ERROR_FILE_NOT_FOUND ? ENOENT : err == ERROR_ACCESS_DENIED ? EACCES : EIO);
+}
+
+
+/////////////////////////////////////////////////////////////////////////////
+// win_vroc_nvme_device
+// Physical NVMe drives behind Intel VROC, including members of RAID volumes.
+// Same buffer as NVME_PASS_THROUGH_IOCTL with a different signature, the address of the
+// drive is passed in SRB_IO_CONTROL.ReturnCode as in CrystalDiskInfo (MIT License).
+
+const unsigned vroc_max_targets = 32; // Targets checked by scan
+
+// Return true if the miniport driver of SCSI port N is Intel VROC NVMe
+static bool is_vroc_port(unsigned port)
+{
+  char driver[32];
+  if (!get_scsi_port_driver(port, driver))
+    return false;
+  if (nvme_debugmode > 1)
+    lib_printf("  Scsi Port %u: Driver=\"%s\"\n", port, driver);
+  return (!strnicmp(driver, "iaVROC", 6) || !strnicmp(driver, "iaRNVMe", 7));
+}
+
+class win_vroc_nvme_device
+: public /*implements*/ nvme_device,
+  public /*extends*/ win_smart_device
+{
+public:
+  win_vroc_nvme_device(smart_interface * intf, const char * dev_name, unsigned port, unsigned target);
+
+  virtual bool open() override;
+
+  virtual bool nvme_pass_through(const nvme_cmd_in & in, nvme_cmd_out & out) override;
+
+  /// Return true if there is a drive with this target id
+  bool probe();
+
+private:
+  unsigned m_port;   ///< N from "\\.\ScsiN:"
+  unsigned m_target; ///< SCSI target id, path and LUN are always 0
+};
+
+win_vroc_nvme_device::win_vroc_nvme_device(smart_interface * intf, const char * dev_name,
+  unsigned port, unsigned target)
+: smart_device(intf, dev_name, "vroc", "vroc"),
+  nvme_device(0xffffffff /* broadcast namespace */),
+  m_port(port), m_target(target)
+{
+  set_info().info_name = strprintf("%s [vroc_disk_%02u]", dev_name, m_target);
+  set_info().dev_type = strprintf("vroc,%u", m_target);
+}
+
+bool win_vroc_nvme_device::open()
+{
+  HANDLE h = open_scsi_port(m_port, nvme_debugmode > 1);
+  if (h == INVALID_HANDLE_VALUE) {
+    DWORD err = GetLastError();
+    return set_err(open_error_to_errno(err), "\\\\.\\Scsi%u: Open failed, Error=%u", m_port, (unsigned)err);
+  }
+  set_fh(h);
+  return true;
+}
+
+bool win_vroc_nvme_device::probe()
+{
+  unsigned char id[4096] = {};
+  nvme_cmd_in in;
+  in.set_data_in(nvme_admin_identify, id, sizeof(id));
+  in.cdw10 = 0x01; // CNS: Identify Controller
+  nvme_cmd_out out;
+  if (!nvme_pass_through(in, out))
+    return false;
+  // Driver may return success without data: PCI Vendor ID and Model Number must be present
+  return ((id[0] | id[1]) && ' ' < id[24] && id[24] <= '~');
+}
+
+bool win_vroc_nvme_device::nvme_pass_through(const nvme_cmd_in & in, nvme_cmd_out & out)
+{
+  switch (in.opcode) {
+    case nvme_admin_identify:
+    case nvme_admin_get_log_page:
+      break;
+    default: // Not tested
+      return set_err(ENOSYS, "NVMe admin command 0x%02x not supported by Intel VROC pass-through", in.opcode);
+  }
+  // Not known whether the driver supports this, the RST drivers silently return data from offset 0
+  if (in.opcode == nvme_admin_get_log_page && (in.cdw12 || in.cdw13))
+    return set_err(ENOSYS, "Log Page Offset not supported by Intel VROC pass-through");
+  // Larger transfers were not tested
+  const unsigned data_size = 4096;
+  if (in.size > data_size)
+    return set_err(ENOSYS, "NVMe transfer size %u not supported by Intel VROC pass-through", in.size);
+
+  std::vector<uint8_t> buf(offsetof(NVME_PASS_THROUGH_IOCTL, DataBuffer) + data_size);
+  NVME_PASS_THROUGH_IOCTL * pthru = reinterpret_cast<NVME_PASS_THROUGH_IOCTL *>(buf.data());
+  pthru->SrbIoCtrl.HeaderLength = sizeof(SRB_IO_CONTROL);
+  memcpy(pthru->SrbIoCtrl.Signature, "NvmeRAID", 8);
+  pthru->SrbIoCtrl.Timeout = 60;
+  pthru->SrbIoCtrl.ControlCode = NVME_PASS_THROUGH_SRB_IO_CODE;
+  pthru->SrbIoCtrl.ReturnCode = 0x86000000U | (m_target << 8); // | (path << 16) | lun
+  pthru->SrbIoCtrl.Length = buf.size() - sizeof(SRB_IO_CONTROL);
+
+  pthru->NVMeCmd[0] = in.opcode;
+  pthru->NVMeCmd[1] = in.nsid;
+  pthru->NVMeCmd[10] = in.cdw10;
+  pthru->NVMeCmd[11] = in.cdw11;
+  pthru->NVMeCmd[14] = in.cdw14;
+  pthru->NVMeCmd[15] = in.cdw15;
+  pthru->Direction = 2; // From device
+  pthru->DataBufferLen = data_size;
+  pthru->ReturnBufferLen = buf.size();
+
+  DWORD num_out = 0;
+  BOOL ok = DeviceIoControl(get_fh(), IOCTL_SCSI_MINIPORT, pthru, buf.size(), pthru, buf.size(),
+                            &num_out, (OVERLAPPED *)0);
+  long err = (ok ? 0 : GetLastError());
+  if (nvme_debugmode > 1)
+    lib_printf("  [NvmeRAID: Target=%u, opcode=0x%02x: Error=%ld, ReturnCode=0x%08x, returned=%u, CQE DW0=0x%08x, DW3=0x%08x]\n",
+               m_target, in.opcode, err, (unsigned)pthru->SrbIoCtrl.ReturnCode, (unsigned)num_out,
+               (unsigned)pthru->CplEntry[0], (unsigned)pthru->CplEntry[3]);
+  if (!ok)
+    return set_err((err == ERROR_INVALID_FUNCTION ? ENOSYS : EIO),
+                   "IOCTL_SCSI_MINIPORT(NvmeRAID) failed, Error=%ld", err);
+  if (num_out < offsetof(NVME_PASS_THROUGH_IOCTL, DataBuffer) + in.size)
+    return set_err(EIO, "IOCTL_SCSI_MINIPORT(NvmeRAID): only %u bytes returned", (unsigned)num_out);
+
+  // Status Field (DW3 31:17): check SCT and SC
+  unsigned status = (pthru->CplEntry[3] >> 17) & 0x7ff;
+  if (status)
+    return set_nvme_err(out, status);
+
+  if ((in.direction() & nvme_cmd_in::data_in) && in.buffer && in.size)
+    memcpy(in.buffer, pthru->DataBuffer, in.size);
+  out.result = pthru->CplEntry[0];
+  return true;
+}
+
+
+/////////////////////////////////////////////////////////////////////////////
 // win_smart_interface
 // Platform specific interface
 
@@ -4689,12 +4877,29 @@ smart_device * win_smart_interface::get_custom_smart_device(const char * name, c
     return 0;
   }
 
+  // Intel VROC?
+  if (str_starts_with(type, "vroc,")) {
+    const unsigned max_id = 255;
+    unsigned id = ~0U; n1 = -1;
+    const char * arg = type + sizeof("vroc,") - 1;
+    if (!(sscanf(arg, "%3u%n", &id, &n1) == 1 && n1 == (int)strlen(arg) && id <= max_id)) {
+      set_err(EINVAL, "Option '-d vroc,N' requires 0 <= N <= %u", max_id);
+      return 0;
+    }
+    int port = get_bus_number(name);
+    if (port < 0) {
+      set_err(EINVAL, "Option '-d vroc,N' requires device name /dev/bus/N");
+      return 0;
+    }
+    return new win_vroc_nvme_device(this, name, port, id);
+  }
+
   return 0;
 }
 
 std::string win_smart_interface::get_valid_custom_dev_types_str()
 {
-  return "aacraid,H,L,ID, areca,N[/E]";
+  return "aacraid,H,L,ID, areca,N[/E], vroc,N";
 }
 
 
@@ -4937,12 +5142,12 @@ bool win_smart_interface::scan_smart_devices(smart_device_list & devlist,
   }
 
   // Set valid types
-  bool ata, scsi, sat, usb, csmi, nvme;
+  bool ata, scsi, sat, usb, csmi, nvme, vroc;
   if (!type) {
-    ata = scsi = usb = sat = csmi = nvme = true;
+    ata = scsi = usb = sat = csmi = nvme = vroc = true;
   }
   else {
-    ata = scsi = usb = sat = csmi = nvme = false;
+    ata = scsi = usb = sat = csmi = nvme = vroc = false;
     if (!strcmp(type, "ata"))
       ata = true;
     else if (!strcmp(type, "scsi"))
@@ -4955,10 +5160,12 @@ bool win_smart_interface::scan_smart_devices(smart_device_list & devlist,
       csmi = true;
     else if (!strcmp(type, "nvme"))
       nvme = true;
+    else if (!strcmp(type, "vroc"))
+      vroc = true;
     else {
       set_err(EINVAL,
               "Invalid type '%s', valid arguments are: ata[,pd], scsi[,pd], "
-              "sat[,pd], usb[,pd], csmi, nvme, pd", type);
+              "sat[,pd], usb[,pd], csmi, nvme, vroc, pd", type);
       return false;
     }
   }
@@ -5091,6 +5298,20 @@ bool win_smart_interface::scan_smart_devices(smart_device_list & devlist,
     for (int i = 0; i < nvme_cnt; i++) {
       snprintf(name, sizeof(name)-1, "/dev/nvme%d", i);
       devlist.push_back( new win_nvme_device(this, name, "nvme", 0) );
+    }
+  }
+
+  // Scan drives behind Intel VROC, only ports with the related driver are accessed
+  for (unsigned port = 0; vroc && port < 32; port++) {
+    if (!is_vroc_port(port))
+      continue;
+    snprintf(name, sizeof(name), "/dev/bus/%u", port);
+    for (unsigned target = 0; target < vroc_max_targets; target++) {
+      win_vroc_nvme_device test_dev(this, name, port, target);
+      if (!test_dev.open())
+        break;
+      if (test_dev.probe())
+        devlist.push_back( new win_vroc_nvme_device(this, name, port, target) );
     }
   }
   return true;
