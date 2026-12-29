@@ -596,6 +596,16 @@ The device node \fB/dev/bsg/mpi3mrctlN\fP must exist, where N is the
 controller ID.
 .sp
 .\" %ENDIF OS Linux
+.\" %IF OS Windows Cygwin
+.I vroc,N
+\- [Windows only] [NEW EXPERIMENTAL SMARTCTL FEATURE]
+the device is a physical NVMe drive behind Intel VROC.
+The integer N (0 to 255) is the SCSI target id of the drive, the device name
+is /dev/bus/P, where P is the number from "\e\e.\eScsiP:".
+Use \*(Aq\-\-scan\*(Aq to list these drives.
+Self-tests are not supported.
+.Sp
+.\" %ENDIF OS Windows Cygwin
 .\" %IF OS Linux Windows Cygwin
 .I aacraid,H,L,ID
 \- [Linux, Windows and Cygwin only] the device consists of one or more
