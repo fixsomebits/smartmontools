@@ -2114,7 +2114,7 @@ const drive_settings builtin_knowndrives[] = {
   { "Kingston SSDNow UV400/500",
     "KINGSTON SUV400S37A?(120|240|480|960)G|" // tested with KINGSTON SUV400S37120G/0C3J96R9,
       // KINGSTON SUV400S37240G/0C3J96R9, KINGSTON SUV400S37240G/0C3K87RA,
-      // KINGSTON SUV400S37120G/0C3K87RA
+      // KINGSTON SUV400S37120G/0C3K87RA, KINGSTON SUV400S37120G/0C3FD6SD
     "KINGSTON SUV500(M[8S])?(120|240|480|960)G", // tested with KINGSTON SUV500120G/003056R6,
       // KINGSTON SUV500240G/003056R6, KINGSTON SUV500480G/003056RI,
       // KINGSTON SUV500MS120G/003056RA, KINGSTON SUV500MS120G/003056RI,
@@ -2145,6 +2145,8 @@ const drive_settings builtin_knowndrives[] = {
     "-v 201,raw48,Unc_Read_Error_Rate "
   //"-v 204,raw48,Soft_ECC_Correction "
     "-v 231,raw48,SSD_Life_Left "
+    "-v 233,raw48,NAND_GiB_Written_SLC "
+    "-v 234,raw48,NAND_GiB_Written_TLC "
     "-v 241,raw48,Host_Writes_GiB "
     "-v 242,raw48,Host_Reads_GiB "
     "-v 250,raw48,Read_Retry_Count"
