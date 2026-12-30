@@ -2385,6 +2385,38 @@ const drive_settings builtin_knowndrives[] = {
     "-v 251,raw48,NAND_Writes " // PM863, PM893
     "-v 252,raw48,Added_Bad_Flash_Blk_Ct" // 870 EVO FW SVT02B6Q
   },
+  { "Marvell based SSDs", // 'Add. Product Id: mavlsata'
+    "BIOSTAR S100-(120|240|480)GB|" // BIOSTAR S100-120GB/V4.15.0, BIOSTAR S100-240GB/V4.18.2,
+      // BIOSTAR S100-480GB/V4.9
+    "SSDPR-CL100-(120|240|480)(-G2)?|" // GOODRAM CL100, SSDPR-CL100-120/V3.36, SSDPR-CL100-240/R0818A,
+      // SSDPR-CL100-120-G2/V4.7, SSDPR-CL100-240-G2/V3.39, SSDPR-CL100-480-G2/V4.9
+    "TEAM L7 EVO SSD (60|120|240)GB|" // tested with TEAM L7 EVO SSD 120GB/V2.5
+    "Verbatim Vi500 S3 (120|240|480)GB SSD", // Verbatim Vi500 S3 120GB SSD/V4.7,
+      // Verbatim Vi500 S3 240GB SSD/R1029A, Verbatim Vi500 S3 480GB SSD/V4.7
+    "", "",
+  //"-v 5,raw16(raw16),Reallocated_Sector_Ct "
+  //"-v 9,raw24(raw8),Power_On_Hours "
+  //"-v 12,raw48,Power_Cycle_Count "
+  //  161 Unknown_Attribute
+    "-v 164,raw48,Total_Erase_Count "
+    "-v 165,raw48,Max_Erase_Count "
+    "-v 166,raw48,Min_Erase_Count "
+    "-v 167,raw48,Average_Erase_Count "
+  //  169 Unknown_Attribute
+  //"-v 176,raw48,Erase_Fail_Count_Chip "
+  //"-v 177,raw48,Wear_Leveling_Count "
+  //"-v 178,raw48,Used_Rsvd_Blk_Cnt_Chip "
+  //"-v 192,raw48,Power-Off_Retract_Count "
+  //"-v 194,tempminmax,Temperature_Celsius "
+  //"-v 195,raw48,Hardware_ECC_Recovered "
+  //"-v 199,raw48,UDMA_CRC_Error_Count "
+    "-v 241,raw48,Host_Writes_GiB "
+    "-v 242,raw48,Host_Reads_GiB"
+  //  243-246 Unknown_Attribute
+  //  248-249 Unknown_Attribute
+  //"-v 250,raw48,Read_Error_Retry_Rate "
+  //  251-254 Unknown_Attribute
+  },
   { "Marvell based SanDisk SSDs",
     "SanDisk SD5SG2[0-9]*G1052E|" // X100 (88SS9174), tested with SanDisk SD5SG2256G1052E/10.04.01
     "SanDisk SD6S[BFP][12]M[0-9]*G(1022I?|1102)?|" // X110/X210 (88SS9175/187?), tested with SanDisk SD6SB1M064G1022I/X231600,
