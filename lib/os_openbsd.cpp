@@ -270,6 +270,10 @@ bool openbsd_nvme_device::open()
 
 bool openbsd_nvme_device::nvme_pass_through(const nvme_cmd_in & in, nvme_cmd_out & out)
 {
+  // The values returned by Get Features would be lost, see 'out.result' below
+  if (in.opcode == nvme_admin_get_features)
+    return set_err(ENOSYS, "NVMe Get Features not supported: result value is not provided");
+
   struct nvme_pt_cmd pt;
   struct nvme_pt_status ps;
 
