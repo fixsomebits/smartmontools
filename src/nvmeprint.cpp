@@ -850,14 +850,15 @@ static bool print_features(nvme_device * device, const nvme_id_ctrl & id_ctrl)
       case f_arb: {
           unsigned ab = v & 0x7;
           if (ab == 7)
-            s = "Burst: no limit";
-          else
+            s = "Burst: no limit"; // JSON: value omitted
+          else {
             s = strprintf("Burst: %u", 1U << ab);
+            jf["arbitration_burst"] = 1U << ab;
+          }
           // Weights are 0's based values
           unsigned lpw = ((v >> 8) & 0xff) + 1, mpw = ((v >> 16) & 0xff) + 1,
                    hpw = ((v >> 24) & 0xff) + 1;
           s += strprintf(", Weights Low: %u, Medium: %u, High: %u", lpw, mpw, hpw);
-          jf["arbitration_burst"] = ab;
           jf["low_priority_weight"] = lpw;
           jf["medium_priority_weight"] = mpw;
           jf["high_priority_weight"] = hpw;
@@ -896,11 +897,16 @@ static bool print_features(nvme_device * device, const nvme_id_ctrl & id_ctrl)
         jf["disable_normal"] = !!(v & 1);
         break;
       case f_aec:
-        s = strprintf("SMART Warnings: 0x%02x%s%s%s", v & 0xff,
+        s = strprintf("SMART Warnings: 0x%02x%s%s%s%s", v & 0xff,
                       ((v & 0x100) ? ", Namespace Attr." : ""),
                       ((v & 0x200) ? ", Firmware Act." : ""),
-                      ((v & 0x400) ? ", Telemetry Log" : ""));
+                      ((v & 0x400) ? ", Telemetry Log" : ""),
+                      ((v & ~0x7ffU) ? ", *Other*" : ""));
         jf["smart_warnings"] = v & 0xff;
+        jf["namespace_attribute_notices"] = !!(v & 0x100);
+        jf["firmware_activation_notices"] = !!(v & 0x200);
+        jf["telemetry_log_notices"] = !!(v & 0x400);
+        jf["other"] = v & ~0x7ffU;
         break;
       case f_apst:
         s = ((v & 1) ? "Enabled" : "Disabled");
