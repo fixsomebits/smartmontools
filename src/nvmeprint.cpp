@@ -1171,6 +1171,12 @@ static bool print_cmd_effects_log(nvme_device * device, bool lpo_sup)
 // Telemetry Controller-Initiated Log (0x08), header only
 static bool print_telemetry_ctrl_log(nvme_device * device, bool lpo_sup)
 {
+  // USB bridges may not pass Retain Asynchronous Event (RAE), see nvme_read_log_page_1()
+  if (!strncmp(device->get_dev_type(), "snt", 3)) {
+    jerr("Telemetry Controller-Initiated Log cannot be safely read through USB bridges\n\n");
+    return false;
+  }
+
   std::vector<uint8_t> b(512);
   if (!read_nvme_log(device, 0x08, b, lpo_sup, "Telemetry Controller-Initiated Log"))
     return false;

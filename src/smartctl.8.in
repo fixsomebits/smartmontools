@@ -1771,6 +1771,7 @@ The log is only read if supported (Identify Controller, LPA bit 3).
 The data areas are not read.
 The command is sent with Retain Asynchronous Event set because otherwise the
 device may discard the saved data.
+The log is not read through USB bridges for the same reason.
 The Microsoft NVMe driver of older Windows versions may ignore this.
 .Sp
 [FIXSOMEBITS ADDITION, NOT PART OF OFFICIAL SMARTCTL]
