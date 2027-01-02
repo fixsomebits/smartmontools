@@ -1,3 +1,4 @@
+// Modified December 2026 - January 2027 by Markus Debus (unofficial FixSomeBits version), see doc/CHANGELOG.md
 /*
  * drivedb.h - smartmontools drive database file
  *

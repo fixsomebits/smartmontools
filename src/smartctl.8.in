@@ -1,3 +1,4 @@
+.\" Modified December 2026 - January 2027 by Markus Debus (unofficial FixSomeBits version), see doc/CHANGELOG.md
 .ig
 Copyright (C) 2002-10 Bruce Allen
 Copyright (C) 2004-26 Christian Franke
@@ -294,7 +295,7 @@ For NVMe, this is equivalent to
 .br
 \*(Aq\-H \-i \-g all \-c \-A \-l error \-l selftest \-l fwslot \-l sanitize\*(Aq.
 .br
-[NEW EXPERIMENTAL SMARTCTL 8.1 FEATURE]
+[FIXSOMEBITS ADDITION, NOT PART OF OFFICIAL SMARTCTL]
 \*(Aq\-g all\*(Aq is included.
 .br
 \*(Aq\-l fwslot\*(Aq and \*(Aq\-l sanitize\*(Aq (if supported) are included.
@@ -603,14 +604,15 @@ controller ID.
 .\" %ENDIF OS Linux
 .\" %IF OS Windows Cygwin
 .I vroc,N
-\- [Windows only] [NEW EXPERIMENTAL SMARTCTL FEATURE]
+\- [Windows only] [FIXSOMEBITS ADDITION, NOT PART OF OFFICIAL SMARTCTL]
 the device is a physical NVMe drive behind Intel VROC.
 The integer N (0 to 255) is the SCSI target id of the drive, the device name
 is /dev/bus/P, where P is the number from "\e\e.\eScsiP:".
 Use \*(Aq\-\-scan\*(Aq to list these drives.
 Self-tests are not supported.
+.Sp
 .I megaraid,N
-\- [Windows only] [NEW EXPERIMENTAL SMARTCTL FEATURE]
+\- [Windows only] [FIXSOMEBITS ADDITION, NOT PART OF OFFICIAL SMARTCTL]
 the device is a physical disk connected to a Broadcom/LSI MegaRAID or Dell PERC controller.
 The integer N (0 to 255) is the device id of the disk.
 The device name is /dev/bus/P, where P is the number from "\e\e.\eScsiP:".
@@ -1116,7 +1118,7 @@ For ATA and SCSI devices, this is equivalent to
 .br
 \*(Aq\-g aam \-g apm \-g lookahead \-g security \-g wcache \-g rcache \-g dsn\*(Aq
 .Sp
-[NVMe: NEW EXPERIMENTAL SMARTCTL 8.1 FEATURE]
+[NVMe: FIXSOMEBITS ADDITION, NOT PART OF OFFICIAL SMARTCTL]
 For NVMe devices, prints the current values of the mandatory features and of the
 optional features which are indicated as supported in the Identify Controller data
 structure (Get Features command with SEL=0).
@@ -1744,19 +1746,19 @@ SIZE is a hexadecimal number in the range from 0x4 to 0x4000 (16 KiB).
 \fBWARNING: Do not specify the identifier of an unknown log page.
 Reading a log page may have undesirable side effects.\fP
 .Sp
-[NEW EXPERIMENTAL SMARTCTL 8.0 FEATURE]
+[FIXSOMEBITS ADDITION, NOT PART OF OFFICIAL SMARTCTL]
 .I fwslot
 \- [NVMe only] prints the Firmware Slot Information log (0x03):
 active slot, slot activated at next reset and firmware revision of each slot.
 This log is included in \*(Aq\-x\*(Aq.
 .Sp
-[NEW EXPERIMENTAL SMARTCTL 8.0 FEATURE]
+[FIXSOMEBITS ADDITION, NOT PART OF OFFICIAL SMARTCTL]
 .I cmdeffects
 \- [NVMe only] prints the Commands Supported and Effects log (0x05):
 supported Admin and I/O commands and their effects.
 The log is only read if supported (Identify Controller, LPA bit 1).
 .Sp
-[NEW EXPERIMENTAL SMARTCTL 8.0 FEATURE]
+[FIXSOMEBITS ADDITION, NOT PART OF OFFICIAL SMARTCTL]
 .I telemetry
 \- [NVMe only] prints the header of the Telemetry Controller-Initiated log
 (0x08): sizes of the data areas, data available flag, generation number and
@@ -1764,7 +1766,7 @@ reason identifier.
 The log is only read if supported (Identify Controller, LPA bit 3).
 The data areas are not read.
 .Sp
-[NEW EXPERIMENTAL SMARTCTL 8.0 FEATURE]
+[FIXSOMEBITS ADDITION, NOT PART OF OFFICIAL SMARTCTL]
 .I sanitize
 \- [NVMe only] prints the Sanitize Status log (0x81): status and progress of
 the most recent sanitize operation and estimated times of the supported
@@ -1772,7 +1774,7 @@ sanitize methods.
 The log is only read if sanitize is supported (Identify Controller, SANICAP).
 This log is included in \*(Aq\-x\*(Aq if sanitize is supported.
 .Sp
-[NEW EXPERIMENTAL SMARTCTL 8.0 FEATURE]
+[FIXSOMEBITS ADDITION, NOT PART OF OFFICIAL SMARTCTL]
 .I ocpsmart
 \- [NVMe only] prints the SMART / Health Information Extended log (0xC0)
 as specified by the OCP Datacenter NVMe SSD Specification.

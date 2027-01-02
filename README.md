@@ -1,3 +1,10 @@
+> [!NOTE]
+> This is the branch `fixsomebits-patched` of an **unofficial** fork. It is the official
+> [smartmontools](https://github.com/smartmontools/smartmontools) source code plus additional
+> patches by Markus Debus, see the first section of [CHANGELOG.md](doc/CHANGELOG.md).
+> Please do not report problems with this version to the smartmontools project,
+> write to info@fixsomebits.net instead.
+
 ## About Smartmontools
 The smartmontools package contains two utility programs (`smartctl` and `smartd`) 
 to control and monitor storage systems using the **Self-Monitoring, Analysis and 

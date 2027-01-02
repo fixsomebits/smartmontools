@@ -1,11 +1,12 @@
 # smartmontools Changelog
 
-## smartmontools 8.1 (not yet released)
+## Unofficial FixSomeBits version: pre-8.1-fixsomebits.1 (2027-01-02)
 
-**Full Changelog**:
-[8.0...pre-8.1](https://github.com/smartmontools/smartmontools/compare/v8.0...HEAD)
-
-### What's new
+These changes by Markus Debus (December 2026 to January 2027) are **not part of the official
+smartmontools**.
+Some of them have been submitted as pull requests, others are only available in this fork:
+<https://github.com/fixsomebits/smartmontools>.
+Please do not report problems with this version to the smartmontools project.
 
 - NVMe: `smartctl -g all` and `smartctl -x` now print the current values of supported
 features (_Get Features_ command).
@@ -28,23 +29,6 @@ The single command is not used for USB bridges (`-d snt*`).
 supported) and the _Sanitize Capabilities_ (SANICAP) from the _Identify Controller_ data structure.
 The new JSON objects `nvme_format_nvm_attributes: {...}` and `nvme_sanitize_capabilities: {...}`
 have been added.
-
-## smartmontools 8.0 (2026-12-31)
-
-**Full Changelog**:
-[7.5...8.0](https://github.com/smartmontools/smartmontools/compare/svn/tags/RELEASE_7_5...v8.0)
-
-### What's new
-
-- `libsmartmon`: work on a smartmontools library has begun.
-Possibly reusable files have been moved from `src` to new directories `lib` and
-`include/smartmon`.
-Library symbols have been moved to `namespace smartmon`.
-Versioning is done by a nested `inline namespace v0`.
-Symbols referenced from the library but located in `smartctl` and `smartd` have been
-replaced by library hooks.
-Source code examples have been added to the new directory `src/examples`.
-Work towards a more consistent and flexible API is in progress.
 
 - NVMe: `smartctl -l fwslot` prints the decoded _Firmware Slot Information_ log (0x03) and
 is included in `smartctl -x`.
@@ -69,6 +53,45 @@ The new JSON object `nvme_ocp_smart_extended_log: {...}` has been added.
 - Windows: NVMe: devices behind Intel RST with VMD (`iaStorVD.sys`) or with PCIe storage
 remapping (`iaStorAC.sys`) are now supported via the NVMe pass-through of the RST driver.
 NVMe devices behind `iaStorAC.sys` are now detected as NVMe instead of ATA.
+
+- Windows: the new device type `-d vroc,N` to support physical NVMe drives behind Intel VROC
+has been added.
+The device name is `/dev/bus/P`, where `P` is the number from `\\.\ScsiP:`.
+This is experimental and has not been tested with a real controller yet.
+
+- Windows: the new device type `-d megaraid,N` to support physical drives behind Broadcom/LSI
+MegaRAID and Dell PERC controllers has been added.
+The device name is `/dev/bus/N` as on Linux, where `N` is the number from `\\.\ScsiN:`.
+These drives are included in `smartctl --scan`.
+This is experimental and has not been tested with a real controller yet.
+
+- `drivedb.h`: SSDs based on Marvell controllers (Team L7 EVO, GOODRAM CL100, Verbatim Vi500, ...)
+and Intenso High (JAJS300M240C) have been added.
+Attributes of Kingston UV400/500 and SanDisk SSDs have been added.
+
+- `drivedb.h`: USB bridge Realtek RTL9210B: SAT is now tried if NVMe fails.
+
+## smartmontools 8.1 (not yet released)
+
+**Full Changelog**:
+[8.0...pre-8.1](https://github.com/smartmontools/smartmontools/compare/v8.0...HEAD)
+
+## smartmontools 8.0 (2026-12-31)
+
+**Full Changelog**:
+[7.5...8.0](https://github.com/smartmontools/smartmontools/compare/svn/tags/RELEASE_7_5...v8.0)
+
+### What's new
+
+- `libsmartmon`: work on a smartmontools library has begun.
+Possibly reusable files have been moved from `src` to new directories `lib` and
+`include/smartmon`.
+Library symbols have been moved to `namespace smartmon`.
+Versioning is done by a nested `inline namespace v0`.
+Symbols referenced from the library but located in `smartctl` and `smartd` have been
+replaced by library hooks.
+Source code examples have been added to the new directory `src/examples`.
+Work towards a more consistent and flexible API is in progress.
 
 - `smartctl -j`: the new JSON values `host_reads: {...}` and `host_writes: {...}` have been
 added for ATA and NVMe.
@@ -145,15 +168,6 @@ For now, this experimental feature needs to be enabled with the scan option `-d 
 
 - Windows: USB: detection of the _bcdDevice_ value has been added to the USB ID detection.
 This allows to distinguish USB devices of different type which use the same USB ID.
-
-- Windows: the new device type `-d vroc,N` to support physical NVMe drives behind Intel VROC
-has been added.
-The device name is `/dev/bus/P`, where `P` is the number from `\\.\ScsiP:`.
-- Windows: the new device type `-d megaraid,N` to support physical drives behind Broadcom/LSI
-MegaRAID and Dell PERC controllers has been added.
-The device name is `/dev/bus/N` as on Linux, where `N` is the number from `\\.\ScsiN:`.
-These drives are included in `smartctl --scan`.
-This is experimental and has not been tested with a real controller yet.
 
 - Windows installer: a GUI option and a command line flag (`/SO ...,syspath,...`) to add the
 installation directory to the System `PATH` instead of the User `PATH` has been added.
