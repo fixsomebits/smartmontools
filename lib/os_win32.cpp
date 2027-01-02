@@ -3848,6 +3848,8 @@ public:
   win10_nvme_device(smart_interface * intf, const char * dev_name,
     const char * req_type, unsigned nsid);
 
+  virtual ~win10_nvme_device();
+
   virtual bool open() override;
 
   virtual bool nvme_pass_through(const nvme_cmd_in & in, nvme_cmd_out & out) override;
@@ -3865,7 +3867,6 @@ private:
   bool rst_open();
   bool nvme_rst_pass_through(const nvme_cmd_in & in, nvme_cmd_out & out);
 
-  long m_last_win_err = 0; // Last error of IOCTL_STORAGE_QUERY_PROPERTY
   int m_rst_state = 0; // 0: unknown, 1: use Intel RST pass-through, -1: not available
   HANDLE m_rst_fh = INVALID_HANDLE_VALUE; // \\.\ScsiN: of RST controller
   unsigned char m_rst_path = 0, m_rst_target = 0, m_rst_lun = 0;
@@ -3879,6 +3880,12 @@ win10_nvme_device::win10_nvme_device(smart_interface * intf, const char * dev_na
 : smart_device(intf, dev_name, "nvme", req_type),
   nvme_device(nsid)
 {
+}
+
+win10_nvme_device::~win10_nvme_device()
+{
+  if (m_rst_fh != INVALID_HANDLE_VALUE)
+    CloseHandle(m_rst_fh);
 }
 
 bool win10_nvme_device::open()
@@ -3993,6 +4000,9 @@ bool win10_nvme_device::nvme_storage_query_property(const nvme_cmd_in & in, nvme
       // Older drivers (Win10 1607) ignore SubValue
       // Newer drivers (Win10 1809) pass SubValue to CDW12 (DW aligned)
       spsq->ProtocolSpecific.ProtocolDataRequestSubValue = 0; // in.cdw12 (LPOL, NVMe 1.2.1+) ?
+      // Retain Asynchronous Event (RAE): ProtocolDataRequestSubValue4, bit 0, ignored by older drivers
+      if (in.cdw10 & 0x00008000)
+        spsq->ProtocolSpecific.Reserved[2] = 0x1;
       break;
     case nvme_admin_get_features:
       // Value: CDW10 (FID, SEL), SubValue: CDW11 (feature specific)
@@ -4036,7 +4046,6 @@ bool win10_nvme_device::nvme_storage_query_property(const nvme_cmd_in & in, nvme
       (unsigned)spsq->ProtocolSpecific.Reserved[2]);
 
   // NVMe status is checked by IOCTL
-  m_last_win_err = err;
   if (err)
     return set_err(EIO, "IOCTL_STORAGE_QUERY_PROPERTY(NVMe) failed, Error=%ld", err);
 
@@ -4185,6 +4194,14 @@ static long intel_rst_nvme_ioctl(HANDLE port_fh, unsigned path_id, unsigned targ
     return (err ? err : ERROR_GEN_FAILURE);
   }
 
+  // Do not accept missing data as valid (zero filled) data
+  if (num_out < intel_nvme_hdr_size + in.size) {
+    if (nvme_debugmode > 1)
+      lib_printf("  [IntelNvm: only %u bytes returned, ReturnCode=0x%08x]\n", (unsigned)num_out,
+                 (unsigned)srbc->ReturnCode);
+    return ERROR_INVALID_DATA;
+  }
+
   const uint8_t * cqe = p + intel_nvme_cqe_offset;
   dw0 = sg_get_unaligned_le32(cqe); dw3 = sg_get_unaligned_le32(cqe + 12);
   if (nvme_debugmode > 1)
@@ -4243,6 +4260,12 @@ static HANDLE intel_rst_open_port(HANDLE hdevice, SCSI_ADDRESS & sa)
   return h;
 }
 
+// Plausibility check of Identify Controller data: PCI Vendor ID and Model Number present
+static bool is_plausible_id_ctrl(const unsigned char * id)
+{
+  return ((id[0] | id[1]) && ' ' < id[24] && id[24] <= '~');
+}
+
 // Check whether device is an NVMe device accessible via Intel RST pass-through.
 // iaStorAC (PCIe storage remapping) reports these devices as BusTypeRAID
 // without vendor and supports SMART_GET_VERSION, so they would be detected
@@ -4263,10 +4286,7 @@ static bool is_intel_rst_nvme(HANDLE hdevice)
   CloseHandle(h);
   if (err || ((dw3 >> 17) & 0x7ff))
     return false;
-  // Plausibility: PCI Vendor ID and Model Number present
-  if (!(id[0] | id[1]) || id[24] <= ' ' || id[24] > '~')
-    return false;
-  return true;
+  return is_plausible_id_ctrl(id);
 }
 
 bool win10_nvme_device::rst_open()
@@ -4329,12 +4349,10 @@ bool win10_nvme_device::nvme_pass_through(const nvme_cmd_in & in, nvme_cmd_out &
       m_rst_state = -1;
       return true;
     }
-    if (m_last_win_err != ERROR_INVALID_FUNCTION) {
-      m_rst_state = -1;
-      return false;
-    }
     smart_device::error_info err = get_err();
-    if (rst_open() && nvme_rst_pass_through(in, out)) {
+    if (   rst_open() && nvme_rst_pass_through(in, out)
+        && !(   in.cdw10 == 0x01 && in.size >= 64
+             && !is_plausible_id_ctrl(reinterpret_cast<const unsigned char *>(in.buffer)))) {
       m_rst_state = 1;
       if (nvme_debugmode)
         lib_printf("  Using Intel RST NVMe pass-through (PathId=%u, TargetId=%u, Lun=%u)\n",
@@ -4368,7 +4386,7 @@ static bool get_scsi_port_driver(unsigned port, char (& driver)[32])
 {
   char subkey[64];
   snprintf(subkey, sizeof(subkey), "HARDWARE\\DEVICEMAP\\Scsi\\Scsi Port %u", port);
-  driver[0] = 0;
+  memset(driver, 0, sizeof(driver));
   HKEY hkey = 0;
   if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, subkey, 0, KEY_READ, &hkey) != ERROR_SUCCESS)
     return false;
@@ -4497,7 +4515,8 @@ static long megasas_ioctl(HANDLE fh, std::vector<uint8_t> & buf, unsigned data_l
   MEGASAS_IOCTL_HEADER * hdr = reinterpret_cast<MEGASAS_IOCTL_HEADER *>(buf.data());
   hdr->SrbIoCtrl.HeaderLength = sizeof(SRB_IO_CONTROL);
   memcpy(hdr->SrbIoCtrl.Signature, "LSILOGIC", 8);
-  // Driver expects this length including the SRB_IO_CONTROL
+  // Driver expects this length including the SRB_IO_CONTROL.  The buffer must have room for
+  // another SRB_IO_CONTROL because the port driver may check HeaderLength + Length.
   hdr->SrbIoCtrl.Length = sizeof(MEGASAS_IOCTL_HEADER) + data_len;
 
   DWORD returned = 0;
@@ -4528,9 +4547,11 @@ static bool megasas_get_disks(unsigned port, std::vector<unsigned> & disks)
 
   bool ok = false;
   for (unsigned size = 1024, tries = 0; tries < 3; tries++) {
-    std::vector<uint8_t> buf(sizeof(MEGASAS_IOCTL_HEADER) + std::max(size, megasas_data_size));
+    std::vector<uint8_t> buf(sizeof(MEGASAS_IOCTL_HEADER) + std::max(size, megasas_data_size)
+                             + sizeof(SRB_IO_CONTROL)); // see megasas_ioctl()
     MEGASAS_IOCTL_HEADER * hdr = reinterpret_cast<MEGASAS_IOCTL_HEADER *>(buf.data());
     hdr->frame.dcmd.cmd = MFI_CMD_DCMD;
+    hdr->frame.dcmd.cmd_status = 0xff;
     hdr->frame.dcmd.data_xfer_len = size;
     hdr->frame.dcmd.opcode = MFI_DCMD_PD_GET_LIST;
 
@@ -4603,6 +4624,10 @@ win_megaraid_device::win_megaraid_device(smart_interface * intf, const char * de
 
 bool win_megaraid_device::open()
 {
+  // Never send the private IOCTL to other drivers
+  if (!is_megasas_port(m_port))
+    return set_err(ENODEV, "\\\\.\\Scsi%u: Not a MegaRAID controller", m_port);
+
   HANDLE h = open_scsi_port(m_port, scsi_debugmode > 1);
   if (h == INVALID_HANDLE_VALUE) {
     DWORD err = GetLastError();
@@ -4668,7 +4693,8 @@ bool win_megaraid_device::scsi_pass_through(scsi_cmnd_io * iop)
   if (iop->dxfer_len > megasas_data_size)
     return set_err(ENOSYS, "MegaRAID: transfer size %u not supported", (unsigned)iop->dxfer_len);
 
-  std::vector<uint8_t> buf(sizeof(MEGASAS_IOCTL_HEADER) + megasas_data_size);
+  std::vector<uint8_t> buf(sizeof(MEGASAS_IOCTL_HEADER) + megasas_data_size
+                           + sizeof(SRB_IO_CONTROL)); // see megasas_ioctl()
   MEGASAS_IOCTL_HEADER * hdr = reinterpret_cast<MEGASAS_IOCTL_HEADER *>(buf.data());
   auto & pthru = hdr->frame.pthru;
   if (iop->cmnd_len > sizeof(pthru.cdb))
@@ -4778,6 +4804,10 @@ win_vroc_nvme_device::win_vroc_nvme_device(smart_interface * intf, const char * 
 
 bool win_vroc_nvme_device::open()
 {
+  // Never send the private IOCTL to other drivers
+  if (!is_vroc_port(m_port))
+    return set_err(ENODEV, "\\\\.\\Scsi%u: Not an Intel VROC controller", m_port);
+
   HANDLE h = open_scsi_port(m_port, nvme_debugmode > 1);
   if (h == INVALID_HANDLE_VALUE) {
     DWORD err = GetLastError();
@@ -4796,8 +4826,8 @@ bool win_vroc_nvme_device::probe()
   nvme_cmd_out out;
   if (!nvme_pass_through(in, out))
     return false;
-  // Driver may return success without data: PCI Vendor ID and Model Number must be present
-  return ((id[0] | id[1]) && ' ' < id[24] && id[24] <= '~');
+  // Driver may return success without data
+  return is_plausible_id_ctrl(id);
 }
 
 bool win_vroc_nvme_device::nvme_pass_through(const nvme_cmd_in & in, nvme_cmd_out & out)
@@ -5466,7 +5496,9 @@ bool win_smart_interface::scan_smart_devices(smart_device_list & devlist,
   // Set valid types
   bool ata, scsi, sat, usb, csmi, nvme, megaraid, vroc;
   if (!type) {
-    ata = scsi = usb = sat = csmi = nvme = megaraid = vroc = true;
+    ata = scsi = usb = sat = csmi = nvme = true;
+    // Not tested with real controllers yet: only if explicitly requested
+    megaraid = vroc = false;
   }
   else {
     ata = scsi = usb = sat = csmi = nvme = megaraid = vroc = false;

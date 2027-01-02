@@ -220,7 +220,7 @@ jobs:
           mkdir smartmontools/build && cd smartmontools/build &&
           version_sh=$(../util/getversion.sh -s) && eval "${version_sh}" &&
           ${{ case(matrix.arch == 'i686', 'setarch i686 ', '') }}../configure \
-            --with-build-info='(GHA Build)' \
+            --with-build-info='(unofficial, fixsomebits.1)' \
             ${{ inputs.configure-override || case (matrix.static != '', '--enable-static-link', '--enable-shared') }} \
             ${{ case(matrix.arch == 'i686', 'CC="gcc -m32" CXX="g++ -m32" ', matrix.clang != '', 'CC=clang CXX=clang++ ', '') }}\
             SOURCE_DATE_EPOCH=$((SMARTMONTOOLS_GIT_REV_EPOCH + 1)) &&
@@ -278,7 +278,7 @@ jobs:
           mkdir smartmontools/build && cd smartmontools/build &&
           version_sh=$(../util/getversion.sh -s) && eval "${version_sh}" &&
           ../configure --build=$(../config.guess) --host=x86_64-apple-darwin20.4 \
-            --sysconfdir=/private/etc --with-build-info='(GHA Build)' \
+            --sysconfdir=/private/etc --with-build-info='(unofficial, fixsomebits.1)' \
             ${{ inputs.configure-override }} \
             'CC=o64-clang' 'CXX=o64-clang++' 'CFLAGS=-arch arm64 -arch x86_64' \
             'CXXFLAGS=-arch arm64 -arch x86_64 -stdlib=libc++' \
@@ -321,7 +321,7 @@ jobs:
           target="-target x86_64-unknown-freebsd14 --sysroot=/opt/cross-freebsd-14/" &&
           target="$target -isystem /opt/cross-freebsd-14/usr/include/c++/v1" &&
           ../configure --build=$(../config.guess) --host=x86_64-pc-freebsd14 \
-             --with-build-info='(GHA Build)' \
+             --with-build-info='(unofficial, fixsomebits.1)' \
             ${{ inputs.configure-override || '--enable-static-link' }} \
             CC="clang $target" CXX="clang++ $target" \
             SOURCE_DATE_EPOCH=$((SMARTMONTOOLS_GIT_REV_EPOCH + 1)) &&
@@ -346,7 +346,7 @@ jobs:
           target="-target x86_64-unknown-freebsd15 --sysroot=/opt/cross-freebsd-15/" &&
           target="$target -isystem /opt/cross-freebsd-15/usr/include/c++/v1" &&
           ../configure --build=$(../config.guess) --host=x86_64-pc-freebsd15 \
-            --with-build-info='(GHA Build)' \
+            --with-build-info='(unofficial, fixsomebits.1)' \
             ${{ inputs.configure-override || '--enable-static-link' }} \
             CC="clang $target" CXX="clang++ $target" \
             SOURCE_DATE_EPOCH=$((SMARTMONTOOLS_GIT_REV_EPOCH + 1)) &&
@@ -389,12 +389,12 @@ jobs:
           mkdir smartmontools/build && cd smartmontools/build &&
           version_sh=$(../util/getversion.sh -s) && eval "${version_sh}" &&
           ../configure --build=$(../config.guess) --host=i686-w64-mingw32 \
-            --with-build-info='(GHA Build)' --enable-static-link \
+            --with-build-info='(unofficial, fixsomebits.1)' --enable-static-link \
             SOURCE_DATE_EPOCH=$((SMARTMONTOOLS_GIT_REV_EPOCH + 1)) &&
           make ${{ inputs.make-override || '-j V=0' }} && make check && make distdir-win32 &&
           cd .. && mkdir build64 && cd build64 &&
           ../configure --build=$(../config.guess) --host=x86_64-w64-mingw32 \
-            --with-build-info='(GHA Build)' \
+            --with-build-info='(unofficial, fixsomebits.1)' \
             ${{ inputs.configure-override || '--enable-static-link' }} \
             SOURCE_DATE_EPOCH=$((SMARTMONTOOLS_GIT_REV_EPOCH + 1)) &&
           make ${{ inputs.make-override || '-j V=0' }} && make check && make distdir-win32 &&
@@ -549,7 +549,7 @@ jobs:
           tar -xf source/smartmontools-*.*.tar.gz && mv -v smartmontools-*.*/ smartmontools &&
           mkdir smartmontools/build && cd smartmontools/build &&
           version_sh=$(../util/getversion.sh -s) && eval "${version_sh}" &&
-          ../configure --with-build-info='(GHA Build)' \
+          ../configure --with-build-info='(unofficial, fixsomebits.1)' \
             ${{ inputs.configure-override || '--enable-static-link --with-troff-cw-font=CR' }} \
             SOURCE_DATE_EPOCH=$((SMARTMONTOOLS_GIT_REV_EPOCH + 1)) &&
           report="smartmontools-windows-${{ matrix.name }}-report-${SMARTMONTOOLS_GIT_VER_FNAME}.tar.gz" &&
@@ -623,7 +623,7 @@ jobs:
           mkdir smartmontools/build && cd smartmontools/build &&
           version_sh=$(../util/getversion.sh -s) && eval "${version_sh}" &&
           ../configure --build=$(../config.guess) --host=x86_64-pc-cygwin \
-            --with-build-info='(GHA Build)' \
+            --with-build-info='(unofficial, fixsomebits.1)' \
             ${{ inputs.configure-override }} \
             SOURCE_DATE_EPOCH=$((SMARTMONTOOLS_GIT_REV_EPOCH + 1)) &&
           make ${{ inputs.make-override || '-j V=0' }} && make check &&
@@ -667,7 +667,7 @@ jobs:
           mkdir smartmontools/build && cd smartmontools/build &&
           version_sh=$(../util/getversion.sh -s) && eval "${version_sh}" &&
           ../configure --build=$(../config.guess) --host=i686-pc-os2-emx \
-            --with-build-info='(GHA Build)' \
+            --with-build-info='(unofficial, fixsomebits.1)' \
             ${{ inputs.configure-override }} \
             SOURCE_DATE_EPOCH=$((SMARTMONTOOLS_GIT_REV_EPOCH + 1)) &&
           make ${{ inputs.make-override || '-j V=0' }} && make check &&
@@ -713,7 +713,7 @@ jobs:
             tar -xf source/smartmontools-*.*.tar.gz && mv -v smartmontools-*.*/ smartmontools &&
             mkdir smartmontools/build && cd smartmontools/build &&
             version_sh=$(../util/getversion.sh -s) && eval "${version_sh}" &&
-            ../configure --with-build-info='(GHA Build)' \
+            ../configure --with-build-info='(unofficial, fixsomebits.1)' \
               ${{ inputs.configure-override }} \
               SOURCE_DATE_EPOCH=$((SMARTMONTOOLS_GIT_REV_EPOCH + 1)) &&
             make ${{ inputs.make-override || '-j 4 V=0' }} && make check &&
@@ -735,7 +735,7 @@ jobs:
             tar -xf source/smartmontools-*.*.tar.gz && mv -v smartmontools-*.*/ smartmontools &&
             mkdir smartmontools/build && cd smartmontools/build &&
             version_sh=$(../util/getversion.sh -s) && eval "${version_sh}" &&
-            ../configure --with-build-info='(GHA Build)' \
+            ../configure --with-build-info='(unofficial, fixsomebits.1)' \
               ${{ inputs.configure-override }} &&
             make ${{ inputs.make-override || '-j 4 V=0' }} && make check &&
             bin_distfile="../../smartmontools-freebsd-$ver-${{ matrix.arch }}-${SMARTMONTOOLS_GIT_VER_FNAME}.tar.gz" &&
@@ -754,7 +754,7 @@ jobs:
             tar -xf source/smartmontools-*.*.tar.gz && mv -v smartmontools-*.*/ smartmontools &&
             mkdir smartmontools/build && cd smartmontools/build &&
             version_sh=$(../util/getversion.sh -s) && eval "${version_sh}" &&
-            ../configure --with-build-info='(GHA Build)' \
+            ../configure --with-build-info='(unofficial, fixsomebits.1)' \
               ${{ inputs.configure-override }} &&
             make ${{ inputs.make-override || '-j 4 V=0' }} && make check &&
             bin_distfile="../../smartmontools-netbsd-$ver-${{ matrix.arch }}-${SMARTMONTOOLS_GIT_VER_FNAME}.tar.gz" &&
@@ -773,7 +773,7 @@ jobs:
             tar -xzf source/smartmontools-*.*.tar.gz && mv -v smartmontools-*.*/ smartmontools &&
             mkdir smartmontools/build && cd smartmontools/build &&
             version_sh=$(../util/getversion.sh -s) && eval "${version_sh}" &&
-            ../configure --with-build-info='(GHA Build)' \
+            ../configure --with-build-info='(unofficial, fixsomebits.1)' \
               ${{ inputs.configure-override }} &&
             make ${{ inputs.make-override || '-j 4 V=0' }} && make check &&
             bin_distfile="../../smartmontools-openbsd-$ver-${{ matrix.arch }}-${SMARTMONTOOLS_GIT_VER_FNAME}.tar.gz" &&
@@ -792,7 +792,7 @@ jobs:
             tar -xf source/smartmontools-*.*.tar.gz && mv smartmontools-*.*/ smartmontools &&
             mkdir smartmontools/build && cd smartmontools/build &&
             version_sh=$(../util/getversion.sh -s) && eval "${version_sh}" &&
-            ../configure --with-build-info='(GHA Build)' \
+            ../configure --with-build-info='(unofficial, fixsomebits.1)' \
               ${{ inputs.configure-override }} &&
             make ${{ inputs.make-override || '-j 4 V=0' }} && make check &&
             bin_distfile="../../smartmontools-omnios-$ver-x86_64-${SMARTMONTOOLS_GIT_VER_FNAME}.tar.gz" &&
@@ -811,7 +811,7 @@ jobs:
             tar -xf source/smartmontools-*.*.tar.gz && mv smartmontools-*.*/ smartmontools &&
             mkdir smartmontools/build && cd smartmontools/build &&
             version_sh=$(../util/getversion.sh -s) && eval "${version_sh}" &&
-            ../configure --with-build-info='(GHA Build)' \
+            ../configure --with-build-info='(unofficial, fixsomebits.1)' \
               ${{ inputs.configure-override }} \
               MAKE=gmake OBJCOPY=gobjcopy \
               SOURCE_DATE_EPOCH=$((SMARTMONTOOLS_GIT_REV_EPOCH + 1)) &&

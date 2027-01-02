@@ -53,16 +53,18 @@ The new JSON object `nvme_ocp_smart_extended_log: {...}` has been added.
 - Windows: NVMe: devices behind Intel RST with VMD (`iaStorVD.sys`) or with PCIe storage
 remapping (`iaStorAC.sys`) are now supported via the NVMe pass-through of the RST driver.
 NVMe devices behind `iaStorAC.sys` are now detected as NVMe instead of ATA.
+Device Self-tests are supported.
 
 - Windows: the new device type `-d vroc,N` to support physical NVMe drives behind Intel VROC
 has been added.
 The device name is `/dev/bus/P`, where `P` is the number from `\\.\ScsiP:`.
+Use `smartctl --scan -d vroc` to list these drives.
 This is experimental and has not been tested with a real controller yet.
 
 - Windows: the new device type `-d megaraid,N` to support physical drives behind Broadcom/LSI
 MegaRAID and Dell PERC controllers has been added.
-The device name is `/dev/bus/N` as on Linux, where `N` is the number from `\\.\ScsiN:`.
-These drives are included in `smartctl --scan`.
+The device name is `/dev/bus/P` as on Linux, where `P` is the number from `\\.\ScsiP:`.
+Use `smartctl --scan -d megaraid` to list these drives.
 This is experimental and has not been tested with a real controller yet.
 
 - `drivedb.h`: SSDs based on Marvell controllers (Team L7 EVO, GOODRAM CL100, Verbatim Vi500, ...)

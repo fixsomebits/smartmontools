@@ -1,3 +1,4 @@
+.\" Modified January 2027 by Markus Debus (unofficial FixSomeBits version), see doc/CHANGELOG.md
 .ig
 Copyright (C) 2002-10 Bruce Allen
 Copyright (C) 2004-26 Christian Franke
@@ -489,6 +490,19 @@ mpi3mr_disk_XX.
 Please see the \fBsmartctl\fP(8) man page for further details.
 .Sp
 .\" %ENDIF OS Linux
+.\" %IF OS Windows Cygwin
+.I megaraid,N
+.br
+.I vroc,N
+\- [Windows only] [FIXSOMEBITS ADDITION, NOT PART OF OFFICIAL SMARTD]
+the device is a physical disk behind a MegaRAID controller or a physical NVMe
+drive behind Intel VROC.
+The device name is /dev/bus/P.
+These drives are not included in \fBDEVICESCAN\fP unless this type is specified
+without N, for example \*(AqDEVICESCAN \-d megaraid\*(Aq.
+Please see the \fBsmartctl\fP(8) man page for further details.
+.Sp
+.\" %ENDIF OS Windows Cygwin
 .\" %IF OS Linux Windows Cygwin
 .I aacraid,H,L,ID
 \- [Linux, Windows and Cygwin only] the device consists of one or more

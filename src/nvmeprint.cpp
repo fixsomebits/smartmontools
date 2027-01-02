@@ -846,6 +846,7 @@ static bool print_features(nvme_device * device, const nvme_id_ctrl & id_ctrl)
 
   std::vector<uint8_t> data_buf(0x1000);
   char buf[64], buf2[64];
+  const bool is_usb = !strncmp(device->get_dev_type(), "snt", 3);
   unsigned cnt = 0, cnt_ok = 0;
   for (const auto & f : features) {
     // Skip optional features which are not supported
@@ -859,6 +860,10 @@ static bool print_features(nvme_device * device, const nvme_id_ctrl & id_ctrl)
     }
     if (!sup)
       continue;
+    // Do not read features which return a data structure through USB bridges
+    // because larger transfers may hang or reset the bridge (see sntjmicron)
+    if (is_usb && (f.fid == f_apst || f.fid == f_hmb))
+      continue;
 
     // Features which return a data structure: always provide a buffer because
     // the device transfers the data even if only the result value is used
@@ -871,7 +876,7 @@ static bool print_features(nvme_device * device, const nvme_id_ctrl & id_ctrl)
     if (!cnt++) {
       if (!ok && device->get_errno() == ENOSYS) {
         // Not supported by OS interface or USB bridge: print one message only
-        jerr("Read NVMe Features failed: %s\n\n", device->get_errmsg());
+        jinf("NVMe Features not available: %s\n\n", device->get_errmsg());
         return true;
       }
       jout("Supported Features (NVMe Get Features, current values)\n");
@@ -1118,6 +1123,12 @@ static const char * nvme_io_cmd_name(unsigned op)
 // Commands Supported and Effects Log (0x05)
 static bool print_cmd_effects_log(nvme_device * device, bool lpo_sup)
 {
+  // USB bridges may truncate the log without returning an error
+  if (!strncmp(device->get_dev_type(), "snt", 3)) {
+    jerr("Commands Supported and Effects Log cannot be read through USB bridges\n\n");
+    return false;
+  }
+
   std::vector<uint8_t> b(4096);
   if (!read_nvme_log(device, 0x05, b, lpo_sup, "Commands Supported and Effects Log"))
     return false;
@@ -1168,6 +1179,7 @@ static bool print_telemetry_ctrl_log(nvme_device * device, bool lpo_sup)
   jout("Telemetry Controller-Initiated Log (NVMe Log 0x08, header)\n");
   if (b[0] != 0x08)
     jout("Warning: unexpected Log Identifier 0x%02x\n", b[0]);
+  jref["log_identifier"] = b[0];
   unsigned oui = b[5] | (b[6] << 8) | (b[7] << 16);
   unsigned da1 = sg_get_unaligned_le16(b.data() +  8);
   unsigned da2 = sg_get_unaligned_le16(b.data() + 10);
@@ -1206,6 +1218,8 @@ static bool print_telemetry_ctrl_log(nvme_device * device, bool lpo_sup)
     else {
       jout("Reason Identifier:\n");
       dStrHex(b.data() + 384, 128, 0);
+      for (unsigned i = 0; i < 128; i++)
+        jref["reason_identifier_raw"][i] = b[384 + i];
     }
   }
   jout("\n");
@@ -1297,15 +1311,18 @@ static bool print_ocp_smart_log(nvme_device * device, bool lpo_sup)
     0xc5, 0xaf, 0x10, 0x28, 0xea, 0xbf, 0xf2, 0xa4,
     0x9c, 0x4f, 0x6f, 0x7c, 0xc9, 0x14, 0xd5, 0xaf
   };
+  json::ref jref = jglb["nvme_ocp_smart_extended_log"];
   jout("OCP SMART / Health Information Extended (NVMe Log 0xC0)\n");
+  jref["guid_valid"] = !memcmp(b.data() + 496, guid, sizeof(guid));
   if (memcmp(b.data() + 496, guid, sizeof(guid))) {
     jout("Log Page GUID does not match, vendor specific format:\n");
     dStrHex(b.data(), 512, 0);
+    for (unsigned i = 0; i < 512; i++)
+      jref["raw"][i] = b[i];
     jout("\n");
     return true;
   }
 
-  json::ref jref = jglb["nvme_ocp_smart_extended_log"];
   const uint8_t * p = b.data();
   char buf[64];
   auto u48 = [](const uint8_t * q) -> uint64_t {
@@ -1326,6 +1343,8 @@ static bool print_ocp_smart_log(nvme_device * device, bool lpo_sup)
   jref["log_page_version"] = lpver;
   jout("DSSD Specification Version:         %u.%u.%u.%u\n", p[103],
        sg_get_unaligned_le16(p + 101), sg_get_unaligned_le16(p + 99), p[98]);
+  jref["dssd_specification_version"] = strprintf("%u.%u.%u.%u", p[103],
+    sg_get_unaligned_le16(p + 101), sg_get_unaligned_le16(p + 99), p[98]);
   line128("Physical Media Units Written:", "physical_media_units_written", 0, 1);
   line128("Physical Media Units Read:", "physical_media_units_read", 16, 1);
   jout("%-36s%" PRIu64 " (normalized: %u)\n", "Bad User NAND Blocks:", u48(p + 32),
@@ -1353,8 +1372,13 @@ static bool print_ocp_smart_log(nvme_device * device, bool lpo_sup)
   line64("Incomplete Shutdowns:", "incomplete_shutdowns", sg_get_unaligned_le32(p + 112));
   jout("%-36s%u%%\n", "Free Blocks:", p[120]);
   jref["free_blocks_percent"] = p[120];
-  jout("%-36s%u%%\n", "Capacitor Health:", sg_get_unaligned_le16(p + 128));
-  jref["capacitor_health_percent"] = sg_get_unaligned_le16(p + 128);
+  unsigned caph = sg_get_unaligned_le16(p + 128);
+  if (caph == 0xffff) // No capacitor
+    jout("%-36s-\n", "Capacitor Health:");
+  else {
+    jout("%-36s%u%%\n", "Capacitor Health:", caph);
+    jref["capacitor_health_percent"] = caph;
+  }
   line64("Unaligned I/O:", "unaligned_io", sg_get_unaligned_le64(p + 136));
   line64("Security Version Number:", "security_version_number", sg_get_unaligned_le64(p + 144));
   line64("Total NUSE:", "total_nuse", sg_get_unaligned_le64(p + 152));
@@ -1527,20 +1551,20 @@ int nvmePrintMain(nvme_device * device, const nvme_print_options & options)
   }
   if (options.cmd_effects_log) {
     if (!(id_ctrl.lpa & 0x02))
-      pout("Commands Supported and Effects Log not supported\n\n");
+      jinf("Commands Supported and Effects Log not supported\n\n");
     else if (!print_cmd_effects_log(device, lpo_sup))
       retval |= FAILSMART;
   }
   if (options.telemetry_log) {
     if (!(id_ctrl.lpa & 0x08))
-      pout("Telemetry Controller-Initiated Log not supported\n\n");
+      jinf("Telemetry Controller-Initiated Log not supported\n\n");
     else if (!print_telemetry_ctrl_log(device, lpo_sup))
       retval |= FAILSMART;
   }
   if (options.sanitize_log) {
     if (!(id_ctrl.sanicap & 0x7)) {
       if (!options.sanitize_log_if_sup)
-        pout("Sanitize Status Log not supported\n\n");
+        jinf("Sanitize Status Log not supported\n\n");
     }
     else if (!print_sanitize_log(device, id_ctrl, lpo_sup))
       retval |= FAILSMART;

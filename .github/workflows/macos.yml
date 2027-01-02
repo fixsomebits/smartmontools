@@ -30,7 +30,7 @@ jobs:
       - name: Build (multiarch)
         run: |
           mkdir build && cd build &&
-          ../configure --with-build-info='(GHA/macOS)' \
+          ../configure --with-build-info='(unofficial, fixsomebits.1)' \
             CFLAGS=-'arch arm64 -arch x86_64' CXXFLAGS='-arch arm64 -arch x86_64' \
             SOURCE_DATE_EPOCH=$((SMARTMONTOOLS_GIT_REV_EPOCH + 1)) &&
           make -j && make check &&

@@ -1,3 +1,4 @@
+// Modified December 2026 - January 2027 by Markus Debus (unofficial FixSomeBits version), see doc/CHANGELOG.md
 /*
  * os_darwin.cpp
  *
@@ -589,6 +590,9 @@ bool darwin_nvme_device::nvme_pass_through(const nvme_cmd_in & in, nvme_cmd_out 
           err_get_system(err), err_get_sub(err), err_get_code(err));
       break;
     case nvme_admin_get_log_page:
+      // Interface does not support Retain Asynchronous Event (RAE), see nvme_read_log_page_1()
+      if (in.cdw10 & 0x00008000)
+        return set_err(ENOSYS, "NVMe Get Log Page with Retain Asynchronous Event not supported");
       err = smartIfNVMe->GetLogPage(ifp, in.buffer, page, in.size / 4 - 1);
       // SCSI NVMe translation may support only the dedicated health read.
       if (err == kIOReturnBadArgument && smartIfNVMe->SMARTReadData && in.buffer

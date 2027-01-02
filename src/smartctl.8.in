@@ -608,7 +608,8 @@ controller ID.
 the device is a physical NVMe drive behind Intel VROC.
 The integer N (0 to 255) is the SCSI target id of the drive, the device name
 is /dev/bus/P, where P is the number from "\e\e.\eScsiP:".
-Use \*(Aq\-\-scan\*(Aq to list these drives.
+Use \*(Aq\-\-scan \-d vroc\*(Aq to list these drives.
+This is experimental and has not been tested with a real controller yet.
 Self-tests are not supported.
 .Sp
 .I megaraid,N
@@ -616,7 +617,8 @@ Self-tests are not supported.
 the device is a physical disk connected to a Broadcom/LSI MegaRAID or Dell PERC controller.
 The integer N (0 to 255) is the device id of the disk.
 The device name is /dev/bus/P, where P is the number from "\e\e.\eScsiP:".
-Use \*(Aq\-\-scan\*(Aq to list these disks.
+Use \*(Aq\-\-scan \-d megaraid\*(Aq to list these disks.
+This is experimental and has not been tested with a real controller yet.
 .Sp
 .\" %ENDIF OS Windows Cygwin
 .\" %IF OS Linux Windows Cygwin
@@ -1126,6 +1128,8 @@ Error Recovery is not read because some devices reject it, and only the over
 temperature threshold of the Composite Temperature is read.
 On Windows, this also works with the Microsoft NVMe driver (stornvme.sys).
 Some features may be rejected by this driver.
+Autonomous Power State Transition and Host Memory Buffer are not read through
+USB bridges because they require additional data transfers.
 .Sp
 .I aam[,N|off]
 \- [ATA only] Gets/sets the Automatic Acoustic Management (AAM) feature
@@ -1765,6 +1769,9 @@ The log is only read if supported (Identify Controller, LPA bit 1).
 reason identifier.
 The log is only read if supported (Identify Controller, LPA bit 3).
 The data areas are not read.
+The command is sent with Retain Asynchronous Event set because otherwise the
+device may discard the saved data.
+The Microsoft NVMe driver of older Windows versions may ignore this.
 .Sp
 [FIXSOMEBITS ADDITION, NOT PART OF OFFICIAL SMARTCTL]
 .I sanitize

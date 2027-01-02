@@ -183,6 +183,10 @@ static bool nvme_read_log_page_1(nvme_device * device, unsigned nsid,
   in.set_data_in(nvme_admin_get_log_page, data, size);
   in.nsid = nsid;
   in.cdw10 = lid | (((size / 4) - 1) << 16);
+  if (lid == 0x08)
+    // Set Retain Asynchronous Event (RAE, NVMe 1.3).  Otherwise the device may
+    // discard saved Telemetry Controller-Initiated data after the log is read.
+    in.cdw10 |= 0x00008000;
   in.cdw12 = offset; // LPOL, NVMe 1.2.1
 
   return nvme_pass_through(device, in);
